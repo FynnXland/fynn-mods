@@ -3285,7 +3285,7 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     } catch {
       plan = null
     }
-    const r = await next(plan ? { ...e, model: TIP_TARGETS[plan.target].alias } : e)
+    const r = await next(plan ? { ...e, model: TIP_TARGETS[plan.target].id } : e)
     try {
       await afterSpawn($, e as SpawnIn, r as SpawnOut, plan)
     } catch {

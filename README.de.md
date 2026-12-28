@@ -26,10 +26,10 @@ Mods sind aufeinander abgestimmt, aber jeder ist ein eigenes Plugin und einzeln 
 
 Dieses Repository ist ein Claude-Code-Plugin-Marketplace mit dem Namen `fynn-mods`.
 
-> **Neu:** [prompt-deck](#prompt-deck) ist ein achter Mod. Gespeicherte Prompts als Ein-Klick-Knöpfe über dem Prompt
-> sind aus sidekick in einen eigenen Mod umgezogen, und sidekick 0.29.0 hat `/sidekick save|prompts|forget|buttons`
-> nicht mehr. Aktualisieren mit `claude plugin marketplace update fynn-mods`, dann `claude plugin update <mod>@fynn-mods`
-> für jeden Mod, den du nutzt, und prompt-deck installieren, falls du gespeicherte Prompts genutzt hast.
+> **Neu in sidekick 0.35:** sidekick ist kleiner. *Gut zu wissen*, die Korrektur-Schleife, die Warteschlange mit dem Knopf
+> **Danach** und das Angebot, Prompts zu speichern, sind weg, und er schlägt jetzt Sonnet 5.6 vor. sidekick und prompt-deck
+> zusammen aktualisieren: `claude plugin marketplace update fynn-mods`, dann `claude plugin update <mod>@fynn-mods` für
+> jeden Mod, den du nutzt.
 
 > **Englisch oder Deutsch.** Alle Mods sprechen standardmäßig Englisch: Knöpfe, Meldungen, Dialoge und die Antworten
 > der Modellaufrufe, die manche Mods machen. Jeder Mod hat die Option `language` (`en` oder `de`). `/clawd language de`
@@ -44,7 +44,7 @@ Dieses Repository ist ein Claude-Code-Plugin-Marketplace mit dem Namen `fynn-mod
 |---|---|
 | [clawd-buddy](#clawd-buddy) | Animiertes Pixel-Maskottchen über dem Prompt, das auf Claudes Arbeit reagiert |
 | [limit-bars](#limit-bars) | Balken für das 5-Stunden- und das Wochenlimit, ein Ring, wie lange der Prompt-Cache noch warm ist, optional Kostenring und Systemwerte |
-| [sidekick](#sidekick) | Prüft deine Nachricht vor dem Senden: Kosten bei kaltem Cache, falscher Chat, klarere Fassung, fällige Wartung; dazu eine Nachrichten-Warteschlange, Übergaben und Skill-Vorschläge |
+| [sidekick](#sidekick) | Prüft deine Nachricht vor dem Senden: Kosten bei kaltem Cache, falscher Chat, klarere Fassung, günstigeres Modell, fällige Wartung; dazu Übergaben, ein Skill-Katalog und ein Chat am Rand |
 | [prompt-deck](#prompt-deck) | Deine gespeicherten Prompts als Ein-Klick-Knöpfe über dem Prompt (Desktop-App), gesendet mit `/p <name>`, verwaltet mit `/deck` |
 | [quick-replies](#quick-replies) | Der Vorschlag von Claude Code für die nächste Nachricht als Knopf |
 | [tune-strip](#tune-strip) | Musikleiste für Spotify über dem Prompt mit Cover, Position und Knöpfen (nur Windows) |
@@ -117,12 +117,10 @@ Drei Mods lösen Modellaufrufe **über dein Konto** aus (im Abo zählen sie auf 
 - **sidekick** fragt Haiku 5.5 (Effort `medium`) nur, wenn sich eine Prüfung lohnen kann (erste Nachricht eines Chats,
   großer Kontext, kalter Cache): etwa 0,001 $ und 3 Sekunden je Prüfung (API-Wert). Eine Übergabe in einen neuen Chat
   ist ein größerer Aufruf, nur wenn du ihn wählst: das Modell deiner Session aus dem warmen Cache (etwa 0,06 $ bei 150k
-  Kontext mit Opus 5.5) oder, bei kaltem Cache, Sonnet 5.5 aus dem Verlauf (etwa 0,08 $). Das Angebot, einen Prompt zu
-  speichern, die Warteschlange und der Skill-Katalog kommen mit winzigen Haiku-Aufrufen aus (ein Bruchteil eines Cents). Die Stufe
+  Kontext mit Opus 5.5) oder, bei kaltem Cache, Sonnet 5.6 aus dem Verlauf (etwa 0,08 $). Der Skill-Katalog kommt mit
+  winzigen Haiku-Aufrufen aus (ein Bruchteil eines Cents), eine Frage im Chat am Rand kostet etwa 0,025 $ (Sonnet 5.6). Die Stufe
   `cache` ruft gar kein Modell auf. `/savings`
-  stellt beides der gemessenen Ersparnis gegenüber. Abschalten mit `/sidekick off`. *Gut zu wissen* (standardmäßig
-  aus, `/sidekick notes on`) fragt bei längeren Aufgaben das Modell deiner Session, großteils aus dem Cache: etwa
-  0,04 $ je Prüfung bei 150k Kontext mit Opus 5.5.
+  stellt beides der gemessenen Ersparnis gegenüber. Abschalten mit `/sidekick off`.
 - **quick-replies** forkt die Session nach jeder Antwort **nur mit `/replies more on`** (standardmäßig aus): etwa so
   viel wie eine kurze Antwort, großteils aus dem Prompt-Cache.
 
@@ -215,7 +213,7 @@ Nachricht oder fragt nach.
   Übergabe* wird die Übergabe auf dem günstigsten guten Weg geschrieben, der Chat wird geleert und deine Nachricht geht
   im frischen Chat weiter; der alte bleibt über `/resume` erreichbar. `/handoff` macht dasselbe auf Wunsch (siehe
   unten).
-- **Ein besserer Weg:** verweist auf einen passenden Skill, schlägt bei neuem Thema einen frischen Chat vor oder bietet
+- **Ein besserer Weg:** schlägt bei neuem Thema einen frischen Chat vor oder bietet
   eine klarere Fassung deiner Nachricht an, die du mit einem Klick sendest.
 - **Falscher Chat:** Gehört eine Nachricht klar zu einem anderen Projekt als der Chat, hält sidekick sie an und fragt,
   ob du im falschen Chat bist, bevor sie im falschen Kontext landet (und dort Kosten verursacht).
@@ -228,47 +226,34 @@ Nachricht oder fragt nach.
   Nennt eine Hinweiszeile der Nachrichtenprüfung einen Befehl (z. B. `/handoff`), führt ihn ein Knopf mit einem Klick aus.
 - **Nachprüfbare Ersparnis:** `/savings` zeigt, was sidekick gekostet und was er messbar gespart hat;
   `/savings detail` ergänzt Rechenweg, Modellvergleich und Verlauf je Tag.
-- **Gut zu wissen (optional, standardmäßig aus):** Mit `/sidekick notes on` fragt sidekick bei einer längeren Aufgabe,
-  ob du sehr wahrscheinlich etwas mit Folgen übersehen hast, und zeigt es in einer Zeile über dem Prompt mit *An Claude
-  geben*, *Erklären* und *Ignorieren*. *An Claude geben* reicht den Hinweis noch in derselben Runde an den
-  arbeitenden Chat weiter: Claude behebt es oder sagt, warum es kein Problem ist. *Erklären* klappt die Erklärung des
-  Hinweises auf, und *Ignorieren* bietet das Thema nie wieder an, außer es ist deutlich schlimmer geworden. Meist
-  erscheint nichts.
 - **Modell-Tipp:** Bei der ersten Nachricht eines Chats auf Opus oder Fable fragt sidekick, ob eine einfache Aufgabe auf
-  Sonnet 5.5 oder Haiku 5.5 laufen soll. Mit `/sidekick tips auto on` (standardmäßig aus) stellt er auch eingebaute
+  Sonnet 5.6 oder Haiku 5.5 laufen soll. Mit `/sidekick tips auto on` (standardmäßig aus) stellt er auch eingebaute
   Subagenten und Chats, die Claude startet, um, wenn Haiku ihren Auftrag als einfach einstuft. `/savings` zeigt die
   Ersparnis als gekennzeichnete Schätzung.
-- **Korrektur-Schleife:** Bei der dritten Korrektur in Folge („geht immer noch nicht“) bietet er einen neuen Chat mit
-  einer Übergabe dessen an, was nicht geklappt hat, oder einen kurzen Anstoß an Claude, einen Schritt zurückzutreten.
-  Nach der zweiten und vierten Zusammenfassung (Compaction) eines Chats bietet er einmal einen neuen Chat an.
 - **Übergabe:** `/handoff` (von limit-bars hierher umgezogen) schreibt eine kurze Übergabe und fragt, ob du in einem
   frischen Chat weitermachen willst. Solange der Prompt-Cache warm ist, schreibt sie das Modell deiner Session aus dem
-  Cache; bei kaltem Cache schreibt Sonnet 5.5 sie aus dem Verlauf. Eine Zeile über dem Prompt kann sie kurz vor Ablauf
-  des Caches eines großen Chats vorschlagen.
-- **Gespeicherte Prompts und Knöpfe:** sind zu [prompt-deck](#prompt-deck) umgezogen. sidekick erkennt weiterhin eine
-  Anweisung, die du immer wieder schickst, und bietet an, sie dort zu speichern, aber nur, wenn prompt-deck installiert
-  ist.
-- **Warteschlange:** Schreibst du, während Claude noch arbeitet, einen klar getrennten späteren Punkt, geht er direkt
-  rein, mit einem Hinweis an Claude, erst die laufende Aufgabe fertig zu machen. Selbst entscheiden: auf **Danach**
-  klicken (ein Knopf von prompt-deck) oder die Nachricht mit `later:` beginnen.
+  Cache; bei kaltem Cache schreibt Sonnet 5.6 sie aus dem Verlauf. Nach der zweiten und vierten Zusammenfassung
+  (Compaction) eines Chats bietet sidekick einmal einen neuen Chat an.
+- **Gespeicherte Prompts und Knöpfe:** sind zu [prompt-deck](#prompt-deck) umgezogen.
 - **Skill-Katalog:** Verlangt eine Nachricht klar das, was ein handverlesener Skill von Dritten tut, fragt sidekick vor
-  dem Senden einmal pro Chat nach. Acht reine Markdown-Skills liegen sidekick bei, alle MIT mit ihrer Lizenz: drei von
-  Emil Kowalski (Design), systematic-debugging, verification-before-completion und receiving-code-review von Jesse
-  Vincent, fixing-metadata von Julien Thibeaut und grilling von Matt Pocock. Bei den übrigen kopiert er nur den
-  Installationsbefehl und installiert nie etwas.
+  dem Senden einmal pro Chat nach. Drei reine Markdown-Skills für Design von Emil Kowalski liegen sidekick bei (MIT, mit
+  Lizenz). Die übrigen Einträge verweisen auf ihre Originale: Ist eines installiert, startet sidekick es, sonst kopiert er
+  den Installationsbefehl. Er installiert nie etwas.
+- **Chat am Rand:** `/sidekick chat` oder **Chat** in der Fußzeile der Desktop-App öffnet ein Fenster, in dem du fragst,
+  welche Skills, Werkzeuge und Wege zu deinem Vorhaben passen. Sonnet 5.6 antwortet aus dem Katalog und deinen
+  installierten Befehlen, ohne deine Dateien zu sehen.
 - **Gemeinsame Gründe:** Ist clawd-buddy installiert, zeigt Clawd, warum sidekick eine Nachricht anhält.
 
 Scheitert eine Prüfung oder dauert sie zu lange, geht deine Nachricht unverändert raus.
 
 - **Befehle:** `/sidekick` (Status und Einstellungen), `/sidekick off|cache|guide|on`,
-  `/sidekick hints …`, `/sidekick notes on|off`, `/sidekick tips …`, `/sidekick loop on|off`,
-  `/sidekick queue on|off`, `/sidekick catalog …`,
+  `/sidekick settings`, `/sidekick hints …`, `/sidekick tips …`, `/sidekick catalog …`, `/sidekick chat [frage]`,
   `/handoff [fork|text|show|continue]`, `/sidekick language de|en`, `/sidekick help`, `/savings [today|week|all]`,
   `/savings detail`
 - **Rechte kurz:** liest deine Nachricht vor dem Senden; hält sie nur an oder ersetzt sie nur nach deiner Wahl im
-  Dialog; Haiku 5.5 und Sonnet 5.5 über `$.model.complete` mit einer laufenden Kurzfassung, deinen letzten 3 Nachrichten und dem Ende von Claudes letzter Antwort, nie dem
+  Dialog; Haiku 5.5 und Sonnet 5.6 über `$.model.complete` mit einer laufenden Kurzfassung, deinen letzten 3 Nachrichten und dem Ende von Claudes letzter Antwort, nie dem
   ganzen Verlauf; `$.model.fork` an das Modell deiner Session über den Gesprächsverlauf, mit allen Tools gesperrt, nur
-  mit Gut zu wissen an oder um eine Übergabe aus dem warmen Cache zu schreiben; Übergaben werden (`$.prompt.submit`) nur auf deinen Befehl oder Klick gesendet; bei einer Nachricht, die du schreibst, während Claude arbeitet, kann er einen versteckten Hinweis an Claude anfügen (Warteschlange) oder, nachdem du „Mit … senden“ gewählt hast, den Text eines mitgelieferten Skills; auf Knopfdruck führt er den Befehl der Zeile aus (Befehle aus Plugins und eigene, `/skill-doctor`, `/init`;
+  um eine Übergabe aus dem warmen Cache zu schreiben; Übergaben werden (`$.prompt.submit`) nur auf deinen Befehl oder Klick gesendet; nachdem du „Mit … senden“ gewählt hast, fügt er den Text eines mitgelieferten Skills an; auf Knopfdruck führt er den Befehl der Zeile aus (Befehle aus Plugins und eigene, `/skill-doctor`, `/init`;
   nie MCP-Prompts, `/clear`, `/exit`, `/quit`, `/login`, `/logout`, `/rewind`); zeichnet sein Label in die Fußzeile; füllt
   das leere Eingabefeld mit einem Wartungsbefehl bei *In Prompt einfügen* oder wenn ein Befehl abgelehnt wird; legt ihn
   bei *Kopieren* in die Zwischenablage (`$.ui.copy`);
@@ -293,20 +278,17 @@ Projekte. Der Mod hat die gespeicherten Prompts und Knöpfe von [sidekick](#side
 - **`/deck`** listet, speichert, zeigt und löscht deine Prompts: `/deck list`, `/deck save <name> [text]` (ohne Text
   speichert es deine letzte Nachricht), `/deck show <name>`, `/deck forget <name>`, `/deck <name> on|off` für den Knopf
   eines Prompts und `/deck buttons` für alle Knöpfe über dem Prompt.
-- **Danach mit sidekick:** Mit sidekick bekommst du auch den Knopf **Danach**, der deine nächste Nachricht während
-  einer laufenden Aufgabe zu einem späteren Punkt in sidekicks Warteschlange macht, und sidekicks Angebot „Du schickst
-  das oft, als Knopf speichern?“.
-- **Läuft allein:** Ohne sidekick fehlen nur diese beiden Teile; alles andere geht.
+- **Läuft allein:** braucht sidekick nicht.
 - **Oberflächen:** Die Knöpfe gibt es nur in der Desktop-App. Im Terminal, in VS Code und in `claude -p` hast du die
   Befehle und Tabellen (`/p` sendet in `-p` nicht).
-- **Umzug aus sidekick:** Hattest du in sidekick 0.28 oder älter Prompts gespeichert, übergibt sidekick 0.29.0 sie
-  einmalig mit denselben Knopf-Einstellungen. Vorher sidekick auf 0.29.0 oder neuer aktualisieren.
+- **Umzug aus sidekick:** Hast du noch Prompts in sidekick 0.28 oder älter gespeichert, aktualisiere sidekick zuerst auf
+  0.34.0 zusammen mit prompt-deck; 0.35.0 übergibt sie nicht mehr.
 - **Befehle:** `/deck` (Liste), `/deck save|show|forget …`, `/deck <name> on|off`, `/deck buttons […]`, `/p <name>`,
   `/deck language de|en`, `/deck help`
 - **Rechte kurz:** sendet einen gespeicherten Prompt nur, wenn du einen Knopf klickst oder selbst `/p` tippst; liest
   deine letzte Nachricht nur für `/deck save` ohne Text; hält deine Prompts im eigenen Plugin-Speicher, nur auf diesem
-  Rechner; teilt sidekick über `$.state` nur die Namen und Wortgruppen deiner Prompts und die Zeit eines Klicks auf
-  Danach mit, keine Texte. Sonst nur die [Einstellungsbefehle](#rechte-und-vertrauen). Keine Modellaufrufe, Dateien
+  Rechner; teilt anderen Mods über `$.state` nur die Namen und Wortgruppen deiner Prompts mit, keine
+  Texte. Sonst nur die [Einstellungsbefehle](#rechte-und-vertrauen). Keine Modellaufrufe, Dateien
   oder Netzwerk.
 - **Details:** [mods/prompt-deck](mods/prompt-deck/README.md) (englisch)
 

@@ -3,7 +3,7 @@
 import { MIN, completeCost, dayKey, parseTokens, priceFor, rewriteCost } from './cache.js'
 import type { CompleteUsage, StateKind } from './cache.js'
 import { dec, lang, shortDate, spanText, t, tokensText, usdFine, usdText } from './i18n.js'
-import { HANDOFF, modelLabel } from './models.js'
+import { HAIKU, HANDOFF, SONNET, modelLabel } from './models.js'
 import { RULE_IDS } from './wartung.js'
 import type { RuleId } from './wartung.js'
 import type { Values } from './settings.js'
@@ -360,7 +360,7 @@ const isStufe = (x: unknown): x is Stufe => (STUFEN as readonly unknown[]).inclu
 // was zu tun ist? Dazu, was Sonnet und Haiku können, und dass Planungs-Chats und Fortsetzungen „mittel“ sind (Bau 0.18.0 in SPEC.md).
 function stufenText(): string[] {
   return [
-    'Die Frage ist, welches Modell reicht. Sonnet 5.5 ist ein starkes Coding-Modell zum halben Preis: Es baut nach Vorgabe auch über mehrere Dateien, behebt Fehler mit bekannter Ursache, recherchiert und berichtet. Haiku 5.5 ist schnell und gut im Lesen, Suchen und Zusammenfassen. Das teure Modell lohnt nur, wo eigenes Urteil gefragt ist.',
+    `Die Frage ist, welches Modell reicht. ${modelLabel(SONNET)} ist ein starkes Coding-Modell zum halben Preis: Es baut nach Vorgabe auch über mehrere Dateien, behebt Fehler mit bekannter Ursache, recherchiert und berichtet. ${modelLabel(HAIKU)} ist schnell und gut im Lesen, Suchen und Zusammenfassen. Das teure Modell lohnt nur, wo eigenes Urteil gefragt ist.`,
     '- "sehr_einfach" (Haiku reicht): nur lesen, suchen, nachsehen, zusammenfassen, eine Übersicht geben oder eine kurze Frage beantworten. Keine Änderung an Dateien und kein Befehl mit Folgen (Commit, Push, Installieren, Löschen, Deploy).',
     '- "einfach" (Sonnet reicht): Der Auftrag legt fest, was zu tun ist, auch wenn es viele Schritte oder mehrere Dateien sind: ein Baustein oder eine Änderung nach genauer Vorgabe, ein Fehler, dessen Ursache und Ort genannt sind, ein bekanntes Problem mit bekannter Lösung, Medien oder Texte nach Anleitung einbauen, Doku, Übersetzungen, Entwürfe nach Brief, eine Recherche mit Bericht, eine Einschätzung zur Bedienbarkeit, ein Testlauf nach festem Ablauf.',
     '- "mittel" (teures Modell): eigenes Urteil, wo ein Fehler teuer wäre: Fehlersuche ohne Spur, ein Review, das versteckte Logikfehler in komplexem Code finden soll, rechtliche oder Sicherheitsfragen, Gestaltung mit Geschmack (Design-Entwurf, 3D-Szenerie, Oberfläche), offene Entscheidungen. Ebenso ein Chat, der sich als Planungs- oder Leitstelle beschreibt („du planst und prüfst“), ausdrücklich ein teures Modell verlangt oder unbekannte Arbeit fortsetzt („lies die Übergabe und mach weiter“).',

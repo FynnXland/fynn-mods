@@ -2,7 +2,7 @@
 // Die Sprache wird einmal in `register(on, options)` gesetzt; eine Änderung über /config lädt das Modul neu.
 // `de` war in 0.3.0 wortgleich zu 0.2.4. Seit 0.4.0 steht statt „Haiku“ der Name aus models.ts (CHECK_NAME, HANDOFF_NAME).
 
-import { CHECK_NAME, HANDOFF_NAME, genitiveDe } from './models.js'
+import { CHECK_NAME, HAIKU, HANDOFF_NAME, SONNET, genitiveDe } from './models.js'
 // Nur der Typ (keine Laufzeit-Abhängigkeit, logic.ts importiert i18n.ts)
 import type { NoteField } from './logic.js'
 
@@ -325,7 +325,7 @@ const de = {
   tipNotice: (to: string, from: string, grund: string) => `sidekick: ${to} statt ${from}${grund ? ` (${grund})` : ''}`,
   tipNoticeChat: (to: string, from: string) => `sidekick: neuer Chat auf ${to} statt ${from}`,
   leitsatz:
-    'sidekick: Gib dem Agent-Tool für einfache, klar beschriebene Aufgaben `model: "sonnet"`, für reines Lesen, Suchen und Zusammenfassen `model: "haiku"`; Aufgaben mit eigenem Urteil (Entwurf, Fehlersuche ohne Spur, Review auf Logikfehler) ohne Angabe. Für `start_session` gilt dasselbe mit `claude-sonnet-5-5` bzw. `claude-haiku-5-5`.',
+    `sidekick: Gib dem Agent-Tool für einfache, klar beschriebene Aufgaben \`model: "sonnet"\`, für reines Lesen, Suchen und Zusammenfassen \`model: "haiku"\`; Aufgaben mit eigenem Urteil (Entwurf, Fehlersuche ohne Spur, Review auf Logikfehler) ohne Angabe. Für \`start_session\` gilt dasselbe mit \`${SONNET}\` bzw. \`${HAIKU}\`.`,
   tipsUnknown: (a: string) => `Unbekannt: „${a}“. Möglich: \`/sidekick tips [status]\` · \`on|off\` · \`auto on|off\` · \`haiku on|off\` · \`stop\` · Alle Befehle: \`/sidekick help\``,
   tipsTitle: '**Modell-Tipp**',
   tipsWhat: { first: 'Rückfrage bei der ersten Nachricht', auto: 'Automatik', haiku: 'Haiku als Ziel' } as Record<'first' | 'auto' | 'haiku', string>,
@@ -896,7 +896,7 @@ const en: Texts = {
   tipNotice: (to, from, grund) => `sidekick: ${to} instead of ${from}${grund ? ` (${grund})` : ''}`,
   tipNoticeChat: (to, from) => `sidekick: new chat on ${to} instead of ${from}`,
   leitsatz:
-    'sidekick: For simple, clearly described tasks give the Agent tool `model: "sonnet"`, for pure reading, searching and summarising `model: "haiku"`; tasks that need judgement of their own (design, debugging without a lead, reviews for logic errors) without one. The same holds for `start_session` with `claude-sonnet-5-5` or `claude-haiku-5-5`.',
+    `sidekick: For simple, clearly described tasks give the Agent tool \`model: "sonnet"\`, for pure reading, searching and summarising \`model: "haiku"\`; tasks that need judgement of their own (design, debugging without a lead, reviews for logic errors) without one. The same holds for \`start_session\` with \`${SONNET}\` or \`${HAIKU}\`.`,
   tipsUnknown: (a) => `Unknown: "${a}". Possible: \`/sidekick tips [status]\` · \`on|off\` · \`auto on|off\` · \`haiku on|off\` · \`stop\` · All commands: \`/sidekick help\``,
   tipsTitle: '**Model tip**',
   tipsWhat: { first: 'Ask on the first message', auto: 'Automatic', haiku: 'Haiku as target' },

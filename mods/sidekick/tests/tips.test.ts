@@ -2,7 +2,7 @@
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
-import { MIN, completeCost, dayKey } from '../hooks/cache.js'
+import { MIN, completeCost, dayKey, priceFor, rewriteCost } from '../hooks/cache.js'
 import { cliStubs, settingsNow, written } from './cli.js'
 import {
   DEFAULT_SETTINGS,
@@ -33,18 +33,19 @@ import {
   tipBlock,
   tipSaved,
   mdCell,
+  priceShare,
   tipsSwitch,
 } from '../hooks/logic.js'
 import type { Ledger } from '../hooks/logic.js'
-import { setLang } from '../hooks/i18n.js'
-import { RATE, TIP_TARGETS } from '../hooks/models.js'
+import { T, setLang } from '../hooks/i18n.js'
+import { CHAT, HANDOFF, RATE, SONNET as SONNET_NOW, TIP_TARGETS, modelLabel } from '../hooks/models.js'
 import { savingsTree } from '../hooks/view.js'
 import { sidekickHelp } from '../hooks/helpdata.js'
 
 const NOW = new Date(2026, 10, 4, 10, 0, 0).getTime()
 const DAY = 24 * 60 * MIN
 const OPUS = 'claude-opus-5-5'
-const SONNET = 'claude-sonnet-5-5'
+const SONNET = 'claude-sonnet-5-6'
 const HAIKU = 'claude-haiku-5-5'
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-9
 const DE = { options: { language: 'de' } }
@@ -347,7 +348,7 @@ deTest('Erste Nachricht: Prüfung mit echtem Hauptmodell; Rückfrage mit Sonnet 
   expect(w.asks.length).toBe(1)
   expect(w.asks[0]!.question).toContain('Lesen und zusammenfassen')
   expect(w.asks[0]!.question).toContain('50 %')
-  expect(w.asks[0]!.options).toEqual(['Mit Sonnet 5.5 senden (empfohlen)', 'Mit Opus 5.5 senden', 'Nicht mehr fragen'])
+  expect(w.asks[0]!.options).toEqual(['Mit Sonnet 5.6 senden (empfohlen)', 'Mit Opus 5.5 senden', 'Nicht mehr fragen'])
 })
 
 deTest('0.20.0: Rückfrage des Modell-Tipps meldet clawd-buddy stop mit Grund model, danach null', async ($, on) => {
@@ -368,14 +369,14 @@ deTest('Rückfrage sehr_einfach: Haiku zuerst, dann Sonnet, Opus, „Nicht mehr 
   const w = world(on)
   w.setCheck({ isAnswered: true, text: verdict({ aufwand: 'sehr_einfach', grund: 'nur nachsehen' }), usage: USAGE })
   await $.prompt.submit(userPrompt('Wie spät ist es in Tokio? Antworte in einem Satz.'))
-  expect(w.asks[0]!.options).toEqual(['Mit Haiku 5.5 senden (empfohlen)', 'Mit Sonnet 5.5 senden', 'Mit Opus 5.5 senden', 'Nicht mehr fragen'])
+  expect(w.asks[0]!.options).toEqual(['Mit Haiku 5.5 senden (empfohlen)', 'Mit Sonnet 5.6 senden', 'Mit Opus 5.5 senden', 'Nicht mehr fragen'])
 })
 
 deTest('Rückfrage: haiku off → bei sehr_einfach Sonnet empfohlen, nur drei Antworten', { modelTipHaiku: false }, async ($, on) => {
   const w = world(on)
   w.setCheck({ isAnswered: true, text: verdict({ aufwand: 'sehr_einfach' }), usage: USAGE })
   await $.prompt.submit(userPrompt('Wie spät ist es in Tokio? Antworte kurz.'))
-  expect(w.asks[0]!.options[0]).toBe('Mit Sonnet 5.5 senden (empfohlen)')
+  expect(w.asks[0]!.options[0]).toBe('Mit Sonnet 5.6 senden (empfohlen)')
   expect(w.asks[0]!.options.length).toBe(3)
 })
 
@@ -554,7 +555,7 @@ deTest('0.33.0 A: eigene erste Nachricht schreibt den Beleg mit own: true; Prüf
 
 deTest('Annahme: Nachricht unverändert gesendet, danach jede Hauptanfrage auf Sonnet; Buchung je Schritt; Label → Sonnet', async ($, on) => {
   const w = world(on)
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  w.setAnswer('Mit Sonnet 5.6 senden (empfohlen)')
   const r = await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
   expect(r).toMatchObject({ text: 'Lies die README und fasse sie zusammen' })
   await w.step($, OPUS, STEP_U)
@@ -575,7 +576,7 @@ deTest('Annahme: Nachricht unverändert gesendet, danach jede Hauptanfrage auf S
 
 deTest('Fynn wechselt selbst (anderes e.model) → Umschreiben endet; zurück auf Opus über /model → Ersparnis gestrichen (zurück)', async ($, on) => {
   const w = world(on)
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  w.setAnswer('Mit Sonnet 5.6 senden (empfohlen)')
   await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
   await w.step($, OPUS, STEP_U)
   await $.prompt.submit(userPrompt('/model opus'))
@@ -589,7 +590,7 @@ deTest('Fynn wechselt selbst (anderes e.model) → Umschreiben endet; zurück au
 
 deTest('Eigener Wechsel auf ein anderes Modell (Sonnet → Haiku in der Auswahl) beendet das Umschreiben ohne Streichen', async ($, on) => {
   const w = world(on)
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  w.setAnswer('Mit Sonnet 5.6 senden (empfohlen)')
   await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
   await w.step($, OPUS, STEP_U)
   await w.step($, HAIKU, STEP_U)
@@ -600,7 +601,7 @@ deTest('Eigener Wechsel auf ein anderes Modell (Sonnet → Haiku in der Auswahl)
 
 deTest('/sidekick tips stop: dieser Chat zurück aufs Hauptmodell, gestrichen', async ($, on) => {
   const w = world(on)
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  w.setAnswer('Mit Sonnet 5.6 senden (empfohlen)')
   await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
   await w.step($, OPUS, STEP_U)
   const out = String((await $.command.run({ command: 'sidekick', args: 'tips stop' } as never)).text)
@@ -691,7 +692,7 @@ deTest('agent.spawn: Urteil → Modell + Zeile im Agent-Fenster; Schritte gebuch
   const r = (await $.agent.spawn(spawnIn() as never)) as { model: string; agentId: string }
   expect(w.rates.length).toBe(1)
   expect(w.rates[0]!.req).toEqual({ model: HAIKU, effort: 'low', maxTokens: 800, timeoutMs: 6000 })
-  expect(w.spawned[0]!.model).toBe('haiku')
+  expect(w.spawned[0]!.model).toBe(HAIKU)
   expect(r.model).toBe(HAIKU)
   await flush()
   expect(w.notices[0]).toEqual({ id: 'tu1', text: 'sidekick: Haiku 5.5 statt Opus 5.5 (nur lesen)' })
@@ -711,7 +712,7 @@ deTest('agent.spawn: Urteil → Modell + Zeile im Agent-Fenster; Schritte gebuch
 deTest('agent.spawn: einfach → Sonnet; haiku off → sehr_einfach auf Sonnet', { modelTipAuto: true, modelTipHaiku: false }, async ($, on) => {
   const w = world(on)
   await $.agent.spawn(spawnIn() as never)
-  expect(w.spawned[0]!.model).toBe('sonnet')
+  expect(w.spawned[0]!.model).toBe(SONNET)
 })
 
 deTest('agent.spawn ohne auto → kein RATE, unverändert', async ($, on) => {
@@ -795,7 +796,7 @@ deTest('Neuladen: beobachteter Subagent aus spawn:<id> zurückgeholt, sein Ende 
 
 deTest('/clear: der neue Chat hat keinen Tipp, „→ Sonnet“ verschwindet aus dem Label', async ($, on) => {
   const w = world(on)
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  w.setAnswer('Mit Sonnet 5.6 senden (empfohlen)')
   await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
   w.setId('sess-2')
   w.setAnswer('Mit Opus 5.5 senden')
@@ -1042,7 +1043,7 @@ for (const lang of ['de', 'en'] as const) {
     // Freitext mit `|` und Zeilenumbruch landet in der Liste der letzten Umstellungen
     await $.agent.spawn(spawnIn({ description: 'Lies a | b\nund c' }) as never)
     await flush()
-    w.setAnswer(lang === 'de' ? 'Mit Sonnet 5.5 senden (empfohlen)' : 'Send with Sonnet 5.5 (recommended)')
+    w.setAnswer(lang === 'de' ? 'Mit Sonnet 5.6 senden (empfohlen)' : 'Send with Sonnet 5.6 (recommended)')
     await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
     await w.step($, OPUS, STEP_U)
     const cards: [string, string][] = []
@@ -1114,7 +1115,7 @@ deTest('/sidekick tips on nach einer Ruhe: „jetzt an“', async ($, on) => {
 
 deTest('/sidekick tips stop mit laufendem Tipp: „läuft wieder auf …“', async ($, on) => {
   const w = world(on)
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  w.setAnswer('Mit Sonnet 5.6 senden (empfohlen)')
   await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
   await w.step($, OPUS, STEP_U)
   const out = String((await $.command.run({ command: 'sidekick', args: 'tips stop' } as never)).text)
@@ -1131,4 +1132,31 @@ test('/sidekick tips (en): feedback line', { options: { language: 'en' } }, asyn
   expect(await first('tips off')).toBe('✓ Ask on the first message is now off.')
   expect(await first('tips stop')).toBe('sidekick is not switching the model in this chat right now.')
   expect(await first('tips')).toBe('**Model tip**')
+})
+
+// ---------- Nachtrag 0.35.2: aktuelles Sonnet, Preise der 5.6er ----------
+
+test('0.35.2: eine Stelle für das aktuelle Sonnet; Tipp, Übergabe, Chat, Leitsatz und Prüf-Prompt nennen es', () => {
+  expect(SONNET_NOW).toBe('claude-sonnet-5-6')
+  expect([TIP_TARGETS.sonnet.id, HANDOFF.model, CHAT.model]).toEqual([SONNET_NOW, SONNET_NOW, SONNET_NOW])
+  for (const l of ['de', 'en'] as const) {
+    expect(T[l].leitsatz).toContain(`\`${SONNET_NOW}\``)
+    expect(T[l].leitsatz).toContain('`model: "sonnet"`')
+    expect(T[l].leitsatz).not.toContain('5-5` bzw')
+  }
+  expect(rateSystem()).toContain(`${modelLabel(SONNET_NOW)} ist ein starkes Coding-Modell`)
+})
+
+test('0.35.2: 5.6 und 5.2 zu ihren Preisen, unbekannte Versionen wie die neueste der Familie', () => {
+  const p = (m: string) => { const { input, output, read } = priceFor(m); return [input, output, read] }
+  for (const m of ['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-opus-5-5', 'opus', 'claude-opus-5-7']) expect(p(m)).toEqual([4, 20, 0.2])
+  for (const m of ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'sonnet[1m]', 'claude-sonnet-5-7']) expect(p(m)).toEqual([2, 10, 0.1])
+  for (const m of ['claude-fable-5-2', 'claude-mythos-5-2']) expect(p(m)).toEqual([8, 40, 0.2])
+  expect(p('claude-fable-5-1')).toEqual([10, 50, 0.25])
+  expect(p('claude-mythos-5')).toEqual([10, 50, 1])
+  // Ohne Unterversion, auch mit Datum: weiter die alte Zeile
+  expect(p('claude-opus-5')).toEqual([5, 25, 0.5])
+  expect(p('claude-opus-5-20260401')).toEqual([5, 25, 0.5])
+  expect(priceShare('claude-opus-5-6', SONNET_NOW)).toBe(0.5)
+  expect(near(rewriteCost(300000, 'claude-opus-5-6', 60), 2.4)).toBe(true)
 })

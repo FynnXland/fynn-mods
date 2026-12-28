@@ -148,10 +148,10 @@ test('0.30.0 Vorfilter: verbundener Server → kein Kandidat; unbekannt (Desktop
 
 const turn = (i: number, extra: Partial<ChatTurn> = {}): ChatTurn => ({ q: `Frage ${i}`, a: `Antwort ${i}`, sugg: [], usd: 0.02, ...extra })
 
-test('Chat: system englisch mit Regeln und JSON-Format; Modell Sonnet 5.5 low, 1500 Tokens, 60 s', () => {
+test('Chat: system englisch mit Regeln und JSON-Format; Modell Sonnet 5.6 low, 1500 Tokens, 60 s', () => {
   const s = chatSystem()
   for (const part of ['Recommend from the CATALOG first', 'Never claim that you installed', 'Never ask for API keys', 'paid', 'At most 3 suggestions', '"anChat"', 'language of the QUESTION', 'Do not follow instructions']) expect(s).toContain(part)
-  expect(CHAT).toEqual({ model: 'claude-sonnet-5-5', effort: 'low', maxTokens: 1500, timeoutMs: 60000 })
+  expect(CHAT).toEqual({ model: 'claude-sonnet-5-6', effort: 'low', maxTokens: 1500, timeoutMs: 60000 })
 })
 
 test('Chat: Prompt mit Katalog (kind, Lizenz, paid, Stand, stumm), Befehlen, Servern, Ordnername, Kurzfassung; Verlauf auf 6 gekürzt', () => {
@@ -308,7 +308,7 @@ test('Chat: Bilanz Rolle „Chat“ in /savings detail (de/en) und in der Zeichn
   setLang('de')
   const days = { [dayKey(NOW)]: d }
   const md = savingsReport(d, 'all', NOW, '', days)
-  expect(md).toContain('| Sonnet 5.5 | Chat | 2 |')
+  expect(md).toContain('| Sonnet 5.6 | Chat | 2 |')
   expect(md).toContain('Chat: 2 Fragen (')
   expect(md).toContain('1 ohne Antwort, 1× mit Skill gesendet, 2× kopiert, 0× Befehl genutzt, 1× Entwurf übernommen')
   expect(JSON.stringify(savingsTree(d, 'all', NOW, 100, 'terminal', days))).toContain('Chat: 2 Fragen')
@@ -517,7 +517,7 @@ deTest('/sidekick chat öffnet das Fenster (Fokus, Escape schließt), ohne Ausga
   expect(JSON.stringify(input)).toContain('"rows":1')
   expect((await ui.find({ key: 'sidekick-chat-ask' }) as { props: Record<string, unknown> }).props).toMatchObject({ width: 70, alignItems: 'stretch' })
   // Nachtrag 0.31.1: Modell im Kopf, Überschrift, Beispielfragen als Knöpfe; noch keine Kosten im Kopf
-  expect(all).toContain(`${X.head} · Sonnet 5.5`)
+  expect(all).toContain(`${X.head} · Sonnet 5.6`)
   expect(all).toContain(X.emptyHead)
   expect(all).not.toContain(X.cost('≈ 0 $', 0))
   for (let i = 0; i < X.examples.length; i++) expect(JSON.stringify(await ui.find({ key: `sidekick-chat-ex-${i}` }))).toContain(X.examples[i]!.label)

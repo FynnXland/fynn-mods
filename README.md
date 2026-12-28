@@ -25,10 +25,9 @@ tuned to work side by side, but each one is a separate plugin you can install on
 
 This repository is a Claude Code plugin marketplace named `fynn-mods`.
 
-> **New:** [prompt-deck](#prompt-deck) is an eighth mod. Saved prompts as one-click buttons above the prompt moved
-> out of sidekick into their own mod, and sidekick 0.29.0 no longer has `/sidekick save|prompts|forget|buttons`.
-> Update with `claude plugin marketplace update fynn-mods`, then `claude plugin update <mod>@fynn-mods` for each mod
-> you use, and install prompt-deck if you used saved prompts.
+> **New in sidekick 0.35:** sidekick is smaller. *Good to know*, the retry loop, the message queue with the **Later**
+> button and the offer to save prompts are gone, and it now suggests Sonnet 5.6. Update sidekick and prompt-deck
+> together: `claude plugin marketplace update fynn-mods`, then `claude plugin update <mod>@fynn-mods` for each mod you use.
 
 > **English or German.** Every mod speaks English by default: buttons, messages, dialogs and the answers of the model
 > calls some mods make. Each mod has a `language` option (`en` or `de`). `/clawd language de` (or the same with
@@ -41,7 +40,7 @@ This repository is a Claude Code plugin marketplace named `fynn-mods`.
 |---|---|
 | [clawd-buddy](#clawd-buddy) | Animated pixel mascot above the prompt that reacts to what Claude is doing |
 | [limit-bars](#limit-bars) | 5-hour and weekly limit bars, a ring showing how long the prompt cache stays warm, optional cost ring and system values |
-| [sidekick](#sidekick) | Checks your message before it is sent: cold-cache costs, wrong chat, better wording, due maintenance; also a message queue, handoffs and skill suggestions |
+| [sidekick](#sidekick) | Checks your message before it is sent: cold-cache costs, wrong chat, better wording, a cheaper model, due maintenance; also handoffs, a skill catalog and a side chat |
 | [prompt-deck](#prompt-deck) | Your saved prompts as one-click buttons above the prompt (desktop app), sent with `/p <name>`, managed with `/deck` |
 | [quick-replies](#quick-replies) | Claude Code's next-message suggestion as a one-click button |
 | [tune-strip](#tune-strip) | Music bar for Spotify above the prompt with cover, position and controls (Windows only) |
@@ -109,10 +108,9 @@ Three mods make model calls **on your account** (on a subscription they count to
 - **sidekick** asks Haiku 5.5 (effort `medium`) only when a check can pay off (first message of a chat, large context,
   cold cache): about $0.001 and 3 seconds per check (API value). A handoff to a new chat is one larger call, made only
   when you choose it: your session's own model from the warm cache (about $0.06 at 150k context with Opus 5.5) or,
-  with a cold cache, Sonnet 5.5 from the history (about $0.08). The offer to save a prompt, the queue and the skill
-  catalog add tiny Haiku calls (a fraction of a cent each). Level `cache` makes no model call at all. `/savings` sets both against the measured
-  savings. Turn it off with `/sidekick off`. *Good to know* (off by default, `/sidekick notes on`) asks your session's
-  own model during longer tasks, mostly from the cache: about $0.04 per check at 150k context with Opus 5.5.
+  with a cold cache, Sonnet 5.6 from the history (about $0.08). The skill catalog adds tiny Haiku calls (a fraction of a cent each), and a
+  question in the side chat costs about $0.025 (Sonnet 5.6). Level `cache` makes no model call at all. `/savings` sets both against the measured
+  savings. Turn it off with `/sidekick off`.
 - **quick-replies** forks the session after each answer **only with `/replies more on`** (off by default): roughly
   the cost of one short answer, mostly from the prompt cache.
 
@@ -197,7 +195,7 @@ too. sidekick never chats on its own: it stays quiet, adds a blue hint line unde
   "sending rewrites everything (≈ $2.40)" versus "new chat with handoff (≈ $0.26)". With *new chat with handoff*,
   the handoff is written the cheapest good way, the chat is cleared and your message continues in the fresh one; the
   old chat stays available in `/resume`. `/handoff` does the same on demand (see below).
-- **A better move:** points to a matching skill, suggests a fresh chat when the topic has changed, or offers a clearer
+- **A better move:** suggests a fresh chat when the topic has changed, or offers a clearer
   version of your message that you can send with one click.
 - **Wrong chat:** if a message clearly belongs to a different project than the chat, sidekick holds it back and asks
   whether you're in the wrong chat, before it lands in (and pays for) the wrong context.
@@ -210,45 +208,32 @@ too. sidekick never chats on its own: it stays quiet, adds a blue hint line unde
   line from the message check (e.g. `/handoff`) gets a button that runs it with one click.
 - **Savings you can check:** `/savings` shows what sidekick cost and what it measurably saved; `/savings detail` adds
   the calculation, a model comparison and a day-by-day history.
-- **Good to know (optional, off by default):** with `/sidekick notes on`, sidekick asks during a longer task whether
-  you very likely missed something with consequences, and shows it in one line above the prompt with *Hand to Claude*,
-  *Explain* and *Ignore*. *Hand to Claude* passes it to the working chat, still in the same turn, so Claude fixes it
-  or says why it is no problem. *Explain* opens the note's explanation, and *Ignore* never offers the topic again
-  unless it has clearly got worse. Most of the time nothing appears.
 - **Model tip:** on the first message of a chat on Opus or Fable, sidekick asks whether a simple task should run on
-  Sonnet 5.5 or Haiku 5.5. With `/sidekick tips auto on` (off by default) it also switches built-in subagents and
+  Sonnet 5.6 or Haiku 5.5. With `/sidekick tips auto on` (off by default) it also switches built-in subagents and
   chats Claude starts when Haiku rates their task simple. `/savings` shows the savings as a marked estimate.
-- **Retry loop:** on the third correction in a row ("still doesn't work"), it offers a new chat with a handoff of what
-  didn't work, or a short nudge for Claude to step back. After the second and fourth compaction of a chat it offers a
-  new chat once.
 - **Handoff:** `/handoff` (moved here from limit-bars) writes a short handoff and asks whether to continue in a fresh
   chat. While the prompt cache is warm, your session's own model writes it from the cache; with a cold cache, Sonnet
-  5.5 writes it from the history. A line above the prompt can suggest it shortly before a big chat's cache expires.
-- **Saved prompts and buttons:** moved to [prompt-deck](#prompt-deck). sidekick still notices an instruction you keep
-  sending and offers to save it there, and it only offers if prompt-deck is installed.
-- **Queue:** if you write a clearly separate, later item while Claude is still working, it goes straight in with a
-  note for Claude to finish the running task first. To decide yourself, click **Later** (a button of prompt-deck) or
-  start the message with `later:`.
+  5.6 writes it from the history. After the second and fourth compaction of a chat, sidekick offers a new chat once.
+- **Saved prompts and buttons:** moved to [prompt-deck](#prompt-deck).
 - **Skill catalog:** when a message clearly asks for what a hand-picked third-party skill does, sidekick asks once per
-  chat before sending. Eight plain-Markdown skills ship with sidekick, all MIT with their license: three by Emil
-  Kowalski (design), systematic-debugging, verification-before-completion and receiving-code-review by Jesse Vincent,
-  fixing-metadata by Julien Thibeaut and grilling by Matt Pocock. For the rest it only copies the install command, it
-  never installs anything.
+  chat before sending. Three plain-Markdown design skills by Emil Kowalski ship with sidekick (MIT, with their license).
+  The other entries point to their originals: sidekick starts one if it is installed, otherwise it copies the install
+  command. It never installs anything.
+- **Side chat:** `/sidekick chat`, or **Chat** in the desktop footer, opens a pane where you ask which skills, tools and
+  approach fit your plan. Sonnet 5.6 answers from the catalog and your installed commands, without seeing your files.
 - **Shared reasons:** with clawd-buddy installed, Clawd shows why sidekick holds a message back.
 
 If a check fails or times out, your message goes through unchanged.
 
 - **Commands:** `/sidekick` (status and settings), `/sidekick off|cache|guide|on`,
-  `/sidekick hints …`, `/sidekick notes on|off`, `/sidekick tips …`, `/sidekick loop on|off`,
-  `/sidekick queue on|off`, `/sidekick catalog …`,
+  `/sidekick settings`, `/sidekick hints …`, `/sidekick tips …`, `/sidekick catalog …`, `/sidekick chat [question]`,
   `/handoff [fork|text|show|continue]`, `/sidekick language de|en`, `/sidekick help`, `/savings [today|week|all]`,
   `/savings detail`
 - **Rights in short:** reads your message before it is sent; holds it back or replaces it only after your choice in
-  the dialog; Haiku 5.5 and Sonnet 5.5 via `$.model.complete` with a short running summary, your last 3 messages and the end of Claude's last reply, never the whole
-  history; `$.model.fork` to your session's own model over the conversation, with every tool denied, only with Good
-  to know on or to write a handoff from the warm cache; handoffs are sent (`$.prompt.submit`) only
-  on your command or click; for a message you write while Claude works it may add a hidden note for Claude (Queue)
-  or, after you choose **Send with …**, the text of a bundled skill; on a button click it runs the command shown in the line (plugin and your own commands, `/skill-doctor`,
+  the dialog; Haiku 5.5 and Sonnet 5.6 via `$.model.complete` with a short running summary, your last 3 messages and the end of Claude's last reply, never the whole
+  history; `$.model.fork` to your session's own model over the conversation, with every tool denied, only
+  to write a handoff from the warm cache; handoffs are sent (`$.prompt.submit`) only
+  on your command or click; after you choose **Send with …**, it adds the text of a bundled skill; on a button click it runs the command shown in the line (plugin and your own commands, `/skill-doctor`,
   `/init`; never MCP prompts, `/clear`, `/exit`, `/quit`, `/login`, `/logout`, `/rewind`); draws its label in the prompt footer; fills
   the empty prompt with a maintenance command on *Insert in prompt* or if a command is refused; copies it to the
   clipboard on *Copy* (`$.ui.copy`); reads the project root path; tells clawd-buddy via `$.state` only the kind of
@@ -272,19 +257,16 @@ the saved prompts and buttons from [sidekick](#sidekick).
 - **`/deck`** lists, saves, shows and deletes your prompts: `/deck list`, `/deck save <name> [text]` (without a text it
   saves your last message), `/deck show <name>`, `/deck forget <name>`, `/deck <name> on|off` for a prompt's button and
   `/deck buttons` for all buttons above the prompt.
-- **Later with sidekick:** with sidekick installed you also get the **Later** button, which turns your next message
-  during a running task into a later item in sidekick's queue, and sidekick's offer "You send this often, save it as a
-  button?".
-- **Works alone:** without sidekick only those two parts are missing; everything else works.
+- **Works alone:** it does not need sidekick.
 - **Surfaces:** the buttons show in the desktop app only. In the terminal, VS Code and `claude -p` you have the
   commands and tables (`/p` does not send in `-p`).
-- **Moving from sidekick:** if you had saved prompts in sidekick 0.28 or older, sidekick 0.29.0 hands them over once,
-  with the same button settings. Update sidekick to 0.29.0 or later first.
+- **Moving from sidekick:** if you still have prompts saved in sidekick 0.28 or older, update sidekick to 0.34.0 with
+  prompt-deck first; 0.35.0 no longer hands them over.
 - **Commands:** `/deck` (list), `/deck save|show|forget …`, `/deck <name> on|off`, `/deck buttons […]`, `/p <name>`,
   `/deck language de|en`, `/deck help`
 - **Rights in short:** sends a saved prompt as your message only when you click a button or type `/p` yourself;
   reads your last message only for `/deck save` without a text; keeps your prompts in its own plugin store, on this
-  computer only; shares only the names and word sets of your prompts and the time of a Later click with sidekick
+  computer only; shares only the names and word sets of your prompts with other mods
   (`$.state`), no texts. Besides that only the [settings commands](#rights-and-trust). No model calls, files or
   network.
 - **Details:** [mods/prompt-deck](mods/prompt-deck/README.md)

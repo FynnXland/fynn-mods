@@ -226,8 +226,8 @@ deTest('Modelle: eine Konstante je Rolle, Name für Texte daraus', async () => {
   // Nachtrag 0.11.0: Prüfung Haiku 5.5 medium
   expect(CHECK).toEqual({ model: 'claude-haiku-5-5', effort: 'medium', maxTokens: 2000, timeoutMs: 6000 })
   expect(CHECK_NAME).toBe('Haiku')
-  expect(HANDOFF_ROLE).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium', maxTokens: 3000, timeoutMs: 45000 })
-  expect(modelName('claude-sonnet-5-5')).toBe('Sonnet')
+  expect(HANDOFF_ROLE).toEqual({ model: 'claude-sonnet-5-6', effort: 'medium', maxTokens: 3000, timeoutMs: 45000 })
+  expect(modelName('claude-sonnet-5-6')).toBe('Sonnet')
   expect(modelName('haiku')).toBe('Haiku')
   expect(modelName('claude-opus-5-5[1m]')).toBe('Opus')
   expect(T.de.fassung(CHECK_NAME)).toBe('Haikus Fassung senden')
@@ -238,7 +238,7 @@ deTest('Modelle: eine Konstante je Rolle, Name für Texte daraus', async () => {
 })
 
 deTest('handoffEstimate: Übergabe zu HANDOFF-Preisen (≤ 100 000 Zeichen, 3 Zeichen je Token, maxTokens) + Grundlast neu', async () => {
-  // Sonnet 5.5: 2 $ Eingabe, 10 $ Ausgabe je Million; Grundlast 20k auf Opus 5.5 mit 1-h-TTL = 0,16 $
+  // Sonnet 5.6: 2 $ Eingabe, 10 $ Ausgabe je Million; Grundlast 20k auf Opus 5.5 mit 1-h-TTL = 0,16 $
   const expected = (100000 / 3) * (2 / 1e6) + 3000 * (10 / 1e6) + rewriteCost(20000, 'claude-opus-5-5', 60)
   expect(near(handoffEstimate(400000, 20000, 'claude-opus-5-5', 60), expected)).toBe(true)
   expect(near(handoffEstimate(30000, 0, 'claude-opus-5-5', 60), (30000 / 3) * (2 / 1e6) + 3000 * (10 / 1e6))).toBe(true)
@@ -787,7 +787,7 @@ deTest('0.15.0: eine Fassung geht in jedem Auslöser (a, b, c) nur nach der Wahl
 })
 
 deTest('0.15.0: housekeeping räumt split:last und held:last der Aufteilung (0.9 bis 0.14) ab; die Rolle „Aufteilung“ bleibt im Verlauf lesbar', async ($, on) => {
-  const old = { tage: { [dayKey(NOW)]: { ...emptyDay(), kosten: 0.03, modelle: { 'claude-sonnet-5-5': { aufteilung: { n: 3, usd: 0.03, ms: 9000 } } } } }, upd: NOW }
+  const old = { tage: { [dayKey(NOW)]: { ...emptyDay(), kosten: 0.03, modelle: { 'claude-sonnet-5-6': { aufteilung: { n: 3, usd: 0.03, ms: 9000 } } } } }, upd: NOW }
   const w = world(on, { saved: new Map<string, unknown>([['split:last', { titles: [], todos: ['x'], queued: 0, at: NOW }], ['held:last', { msg: 'x', at: NOW }], ['bilanz:sess-1', old]]) })
   on('session.start', () => ({ cwd: '/work' }))
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
@@ -862,7 +862,7 @@ deTest('Neuer Chat: Übergabe → clear → submit mit ursprünglicher Nachricht
   expect(d.kaltVermieden.n).toBe(1)
   expect(near(d.kaltVermieden.usd, expected)).toBe(true)
   expect(w.ledger('sess-2').offen).toMatchObject({ first: 20002, steps: 1 })
-  expect(w.handoffReqs[0]).toEqual({ model: 'claude-sonnet-5-5', effort: 'medium', maxTokens: 3000, timeoutMs: 45000 })
+  expect(w.handoffReqs[0]).toEqual({ model: 'claude-sonnet-5-6', effort: 'medium', maxTokens: 3000, timeoutMs: 45000 })
   // 2. Anfrage: (alt − 1. Anfrage) × Lesepreis, die Zahl der Buchungen bleibt 1
   await w.step($, stepUsage(20000, 3000))
   const d2 = today(w.ledger('sess-2'))
@@ -2136,7 +2136,7 @@ test('0.5.0 en: wrong chat question and dropped text in English', async ($, on) 
 })
 
 deTest('0.5.0: Modellaufrufe je Modell und Rolle; Name mit Version; altes ohne Modell bleibt „früher“', async () => {
-  expect(modelLabel('claude-sonnet-5-5')).toBe('Sonnet 5.5')
+  expect(modelLabel('claude-sonnet-5-6')).toBe('Sonnet 5.6')
   expect(modelLabel('claude-haiku-4-5-20251001')).toBe('Haiku 4.5')
   // Neue Modelle nicht aus der Preistabelle raten
   expect(modelLabel('claude-haiku-5')).toBe('Haiku 5')
@@ -2144,37 +2144,37 @@ deTest('0.5.0: Modellaufrufe je Modell und Rolle; Name mit Version; altes ohne M
   const d = { ...emptyDay(), kosten: 0.5, pruefungen: 5 }
   const u = { input_tokens: 3000, output_tokens: 200, cache_read_input_tokens: 1000, cache_creation_input_tokens: 0 }
   for (const [model, role, usd, ms] of [
-    ['claude-sonnet-5-5', 'pruefung', 0.01, 1800],
-    ['claude-sonnet-5-5', 'pruefung', 0.01, 2200],
-    ['claude-sonnet-5-5', 'uebergabe', 0.03, 8000],
+    ['claude-sonnet-5-6', 'pruefung', 0.01, 1800],
+    ['claude-sonnet-5-6', 'pruefung', 0.01, 2200],
+    ['claude-sonnet-5-6', 'uebergabe', 0.03, 8000],
     ['claude-haiku-4-5-20251001', 'pruefung', 0.004, 1500],
   ] as const) {
     d.kosten += usd
     if (role === 'pruefung') d.pruefungen += 1
     bookModel(d, model, role, usd, ms, u)
   }
-  const s = d.modelle['claude-sonnet-5-5']!
+  const s = d.modelle['claude-sonnet-5-6']!
   expect(s.pruefung).toEqual({ n: 2, usd: 0.02, ms: 4000 })
   expect(s.uebergabe.n).toBe(1)
   expect(s.in).toBe(12000)
   expect(s.out).toBe(600)
   const rows = modelRows(d)
-  expect(rows.list.map((x) => x.key)).toEqual(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001'])
+  expect(rows.list.map((x) => x.key)).toEqual(['claude-sonnet-5-6', 'claude-haiku-4-5-20251001'])
   expect(near(rows.earlier.usd, 0.5)).toBe(true)
   expect(rows.earlier.n).toBe(5)
   // Speichern und Zusammenzählen halten die Modelle
   const back = cleanLedger(JSON.parse(JSON.stringify({ tage: { '2026-10-05': d }, upd: NOW }))).tage['2026-10-05']!
-  expect(addDay(back, back).modelle['claude-sonnet-5-5']!.pruefung.n).toBe(4)
+  expect(addDay(back, back).modelle['claude-sonnet-5-6']!.pruefung.n).toBe(4)
   const md = savingsReport(d, 'today', NOW, '#abc12', { [dayKey(NOW)]: d })
   expect(md.split('\n')[0]).toBe('**Heute (05.10.)** · Details · #abc12')
   expect(md).toContain('| Modell | Rolle | Aufrufe | ≈ $ | je Aufruf | Ø Dauer |')
-  expect(md).toContain('| Sonnet 5.5 | Prüfung | 2 | ≈ 0,02 $ | ≈ 0,01 $ | 2,0 s |')
-  expect(md).toContain('| Sonnet 5.5 | Übergabe | 1 | ≈ 0,03 $ | ≈ 0,03 $ | 8,0 s |')
+  expect(md).toContain('| Sonnet 5.6 | Prüfung | 2 | ≈ 0,02 $ | ≈ 0,01 $ | 2,0 s |')
+  expect(md).toContain('| Sonnet 5.6 | Übergabe | 1 | ≈ 0,03 $ | ≈ 0,03 $ | 8,0 s |')
   expect(md).toContain('| Haiku 4.5 | Prüfung | 1 |')
   expect(md).toContain('| früher, ohne Modell | – | 5 | ≈ 0,50 $ | – | – |')
   // Ohne Altlast keine Zeile „früher“; Rundungsreste zählen nicht
   const fresh = { ...emptyDay(), kosten: 0.01, pruefungen: 1 }
-  bookModel(fresh, 'claude-sonnet-5-5', 'pruefung', 0.01, 1000, u)
+  bookModel(fresh, 'claude-sonnet-5-6', 'pruefung', 0.01, 1000, u)
   expect(savingsReport(fresh, 'today', NOW, '', { [dayKey(NOW)]: fresh })).not.toContain('früher')
 })
 
@@ -2191,7 +2191,7 @@ deTest('0.5.0: Prüfung und Übergabe buchen je Modell mit Dauer', async ($, on)
   // Prüfung (Haiku) und Übergabe (Sonnet) buchen je auf ihr Modell
   expect(today(w.ledger()).modelle[CHECK.model]!.pruefung.n).toBe(1)
   expect(near(today(w.ledger()).modelle[CHECK.model]!.pruefung.usd, completeCost(MODEL_USAGE, CHECK.model))).toBe(true)
-  const m = today(w.ledger()).modelle['claude-sonnet-5-5']!
+  const m = today(w.ledger()).modelle['claude-sonnet-5-6']!
   expect(m.uebergabe.n).toBe(1)
   expect(m.uebergabe.ms).toBe(5000)
   // Sonnet hat nur noch die Übergabe; die Prüfung bucht auf Haiku
@@ -2279,9 +2279,9 @@ deTest('0.5.0 Review K1: neuer Chat mit Übergabe aus „falscher Chat“ bucht 
 
 deTest('0.5.0 Review K5: Desktop-Breiten ganzzahlig, isErrored reicht durch, Singular', async ($, on) => {
   const d = { ...emptyDay(), kosten: 0.37, pruefungen: 1, uebergaben: 1, kaltVermieden: { n: 1, usd: 2.333 }, neuWarm: { n: 2, usd: 0.777 } }
-  bookModel(d, 'claude-sonnet-5-5', 'pruefung', 0.013, 1800)
+  bookModel(d, 'claude-sonnet-5-6', 'pruefung', 0.013, 1800)
   bookModel(d, 'claude-haiku-4-5', 'pruefung', 0.0071, 1500)
-  bookModel(d, 'claude-sonnet-5-5', 'uebergabe', 0.05, 9000)
+  bookModel(d, 'claude-sonnet-5-6', 'uebergabe', 0.05, 9000)
   const tree = JSON.stringify(savingsTree(d, 'all', NOW, 120, 'desktop'))
   const widths = [...tree.matchAll(/"width":"([^"]+)%"/g)].map((m) => m[1]!)
   expect(widths.length > 3).toBe(true)
@@ -2296,7 +2296,7 @@ deTest('0.5.0 Review K5: Desktop-Breiten ganzzahlig, isErrored reicht durch, Sin
 test('0.5.0 en: drawn /savings in English', async () => {
   setLang('en')
   const d = { ...emptyDay(), kosten: 0.02, pruefungen: 1, kaltVermieden: { n: 1, usd: 2.5 } }
-  bookModel(d, 'claude-sonnet-5-5', 'pruefung', 0.02, 1800)
+  bookModel(d, 'claude-sonnet-5-6', 'pruefung', 0.02, 1800)
   const tree = JSON.stringify(savingsTree(d, 'week', NOW, 100, 'desktop', { [dayKey(NOW)]: d }))
   expect(tree).toContain('Models (own calls)')
   expect(tree).toContain('Check 1× · avg 1.8 s')
@@ -2312,9 +2312,9 @@ function twoDays() {
   const old = { ...emptyDay(), kosten: 0.104, pruefungen: 21, warteMs: 21 * 1200 + 1500 - 1200, uebergaben: 1 }
   bookModel(old, 'claude-haiku-4-5-20251001', 'pruefung', 0.004, 1500, u)
   const now = { ...emptyDay(), kosten: 0.07, pruefungen: 2, warteMs: 4000, uebergaben: 1, kaltVermieden: { n: 1, usd: 1.5 } }
-  bookModel(now, 'claude-sonnet-5-5', 'pruefung', 0.01, 1800, u)
-  bookModel(now, 'claude-sonnet-5-5', 'pruefung', 0.01, 2200, u)
-  bookModel(now, 'claude-sonnet-5-5', 'uebergabe', 0.05, 8000, u)
+  bookModel(now, 'claude-sonnet-5-6', 'pruefung', 0.01, 1800, u)
+  bookModel(now, 'claude-sonnet-5-6', 'pruefung', 0.01, 2200, u)
+  bookModel(now, 'claude-sonnet-5-6', 'uebergabe', 0.05, 8000, u)
   const days = { [dayKey(NOW - DAY)]: old, [dayKey(NOW)]: now }
   return { days, d: addDay(old, now) }
 }
@@ -2348,7 +2348,7 @@ deTest('0.6.0: /savings knapp ohne Modelle, Rechenweise, Annahmen und Zählungen
 deTest('0.6.0: Vergleich der Prüfung je Modell mit Faktor, Zeitraum und „früher“ mit Übergaben', () => {
   const { d, days } = twoDays()
   const rows = modelCompare(d, days)
-  expect(rows.map((r) => r.label)).toEqual(['Sonnet 5.5', 'Haiku 4.5', 'früher'])
+  expect(rows.map((r) => r.label)).toEqual(['Sonnet 5.6', 'Haiku 4.5', 'früher'])
   const [s, h, e] = rows as [(typeof rows)[number], (typeof rows)[number], (typeof rows)[number]]
   expect(s.n).toBe(2)
   expect(near(s.per, 0.01)).toBe(true)
@@ -2381,16 +2381,16 @@ deTest('0.6.0: /savings detail zeigt Zeitraum, Modelle mit Nutzung, Vergleich un
   const { d, days } = twoDays()
   const md = savingsReport(d, 'all', NOW, '', days)
   expect(md).toContain('| Prüfung mit | Anzahl | Ø je Prüfung | Ø Dauer | Faktor | genutzt |')
-  expect(md).toContain('| Sonnet 5.5 | 2 | ≈ 0,01 $ | 2,0 s | 2,5× | 05.10. |')
+  expect(md).toContain('| Sonnet 5.6 | 2 | ≈ 0,01 $ | 2,0 s | 2,5× | 05.10. |')
   expect(md).toContain('| Haiku 4.5 | 1 | ≈ 0,004 $ | 1,5 s | 1,0× | 04.10. |')
   expect(md).toContain('| früher | 20 | ≤ 0,005 $ | 1,2 s | ≤ 1,3× | 04.10. |')
   expect(md).toContain('*früher: vor 0.5.0 ohne Modell gebucht (bis 0.3 Haiku, ab 0.4 schon Sonnet).')
   expect(md).toContain('*Daten 04.10.–05.10. · an 2 Tagen*')
-  expect(md).toContain('| Sonnet 5.5 | Übergabe | 1 | ≈ 0,05 $ | ≈ 0,05 $ | 8,0 s | 05.10. |')
+  expect(md).toContain('| Sonnet 5.6 | Übergabe | 1 | ≈ 0,05 $ | ≈ 0,05 $ | 8,0 s | 05.10. |')
   expect(md).toContain('| früher, ohne Modell | – | 20 | ≈ 0,10 $ | – | – | 04.10. |')
-  expect(md).toContain('- Sonnet 5.5: Ø 3,0k Tokens ein · 200 aus je Aufruf (alle Rollen) · genutzt 05.10. · an 1 Tag')
+  expect(md).toContain('- Sonnet 5.6: Ø 3,0k Tokens ein · 200 aus je Aufruf (alle Rollen) · genutzt 05.10. · an 1 Tag')
   expect(md).toContain('- Haiku 4.5: Ø 3,0k Tokens ein · 200 aus je Prüfung · genutzt 04.10. · an 1 Tag')
-  expect(md).toContain('| 05.10. | 2 | ≈ 0,07 $ | ≈ 1,50 $ | Sonnet 5.5 3× |')
+  expect(md).toContain('| 05.10. | 2 | ≈ 0,07 $ | ≈ 1,50 $ | Sonnet 5.6 3× |')
   expect(md).toContain('| 04.10. | 21 | ≈ 0,10 $ | ≈ 0 $ | Haiku 4.5 1× · früher 20× |')
   expect(md).toContain('Rechenweise')
   for (const sf of ['terminal', 'desktop'] as const) {
@@ -2405,7 +2405,7 @@ deTest('0.6.0: /savings detail zeigt Zeitraum, Modelle mit Nutzung, Vergleich un
   expect(narrow).toContain('  Haiku 4.5 1× · früher 20×')
   // Nur ein Modell: kein Vergleich
   const one = { ...emptyDay(), kosten: 0.01, pruefungen: 1 }
-  bookModel(one, 'claude-sonnet-5-5', 'pruefung', 0.01, 1000)
+  bookModel(one, 'claude-sonnet-5-6', 'pruefung', 0.01, 1000)
   expect(JSON.stringify(savingsTree(one, 'today', NOW, 100, 'desktop', { [dayKey(NOW)]: one }))).not.toContain('Vergleich der Prüfung')
 })
 
@@ -2440,7 +2440,7 @@ deTest('0.6.0 Review: gescheiterte Übergabe ändert die Obergrenze von „früh
   const { d, days } = twoDays()
   // Gescheiterte Übergabe ab 0.5.0: uebergabe.n steigt, uebergaben nicht (register.ts)
   const fail = { ...emptyDay(), kosten: 0.02 }
-  bookModel(fail, 'claude-sonnet-5-5', 'uebergabe', 0.02, 45000)
+  bookModel(fail, 'claude-sonnet-5-6', 'uebergabe', 0.02, 45000)
   const all = { ...days, [dayKey(NOW)]: addDay(days[dayKey(NOW)]!, fail) }
   const rows = modelCompare(addDay(d, fail), all)
   const e = rows.find((r) => !r.key)!
@@ -2458,9 +2458,9 @@ deTest('0.6.0 Review: gescheiterte Übergabe ändert die Obergrenze von „früh
 
 deTest('0.6.0 Review: ungleiche Tokens von Prüfung und Übergabe heißen „je Aufruf“; /savings detail ohne Daten', async () => {
   const d = { ...emptyDay(), kosten: 0.06, pruefungen: 2, uebergaben: 1 }
-  bookModel(d, 'claude-sonnet-5-5', 'pruefung', 0.01, 1000, { input_tokens: 3000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
-  bookModel(d, 'claude-sonnet-5-5', 'pruefung', 0.01, 1000, { input_tokens: 3000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
-  bookModel(d, 'claude-sonnet-5-5', 'uebergabe', 0.04, 8000, { input_tokens: 20000, output_tokens: 800, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+  bookModel(d, 'claude-sonnet-5-6', 'pruefung', 0.01, 1000, { input_tokens: 3000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+  bookModel(d, 'claude-sonnet-5-6', 'pruefung', 0.01, 1000, { input_tokens: 3000, output_tokens: 200, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+  bookModel(d, 'claude-sonnet-5-6', 'uebergabe', 0.04, 8000, { input_tokens: 20000, output_tokens: 800, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
   const r = modelCompare(d, { [dayKey(NOW)]: d })[0]!
   expect(compareNote(r)).toContain('je Aufruf (alle Rollen)')
   expect(compareNote(r)).not.toContain('je Prüfung')
@@ -3000,7 +3000,7 @@ deTest('0.10.2: Desktop: eigener Baum mit farbigem ● neben der Zeichnung der E
 
 // ---------- Nachtrag 0.11.0: Haiku 5.5 für die Prüfung, neue Preise ----------
 
-deTest('0.11.0: Preise Haiku 5.5 und Sonnet 5.5; Alias haiku seit 0.14.1 Haiku 5.5; Stufe über 100k', async () => {
+deTest('0.11.0: Preise Haiku 5.5 und Sonnet 5.6; Alias haiku seit 0.14.1 Haiku 5.5; Stufe über 100k', async () => {
   expect(priceFor('claude-haiku-5-5')).toEqual({ id: 'haiku-5-5', input: 0.1, output: 0.5, read: 0.01 })
   // Alias `haiku` = Haiku 5.5 seit Claude Code 2.1.293 (Nachtrag 0.14.1); volle 4.5-IDs bleiben 4.5
   expect(priceFor('haiku')).toEqual({ id: 'haiku-5-5', input: 0.1, output: 0.5, read: 0.01 })
@@ -3008,7 +3008,7 @@ deTest('0.11.0: Preise Haiku 5.5 und Sonnet 5.5; Alias haiku seit 0.14.1 Haiku 5
   expect(priceFor('claude-haiku-4-5').id).toBe('haiku-4-5')
   expect(priceFor('claude-haiku-4-5-20251001')).toEqual({ id: 'haiku-4-5', input: 1, output: 5, read: 0.1 })
   expect(modelName('haiku')).toBe('Haiku')
-  expect(priceFor('claude-sonnet-5-5').read).toBe(0.1)
+  expect(priceFor('claude-sonnet-5-6').read).toBe(0.1)
   expect(priceFor('claude-sonnet-5').read).toBe(0.2)
   // Über 100 000 Prompt-Tokens das Fünffache, genau an der Grenze der normale Preis; andere Modelle haben keine Stufe
   expect(priceFor('claude-haiku-5-5', 120000)).toEqual({ id: 'haiku-5-5', input: 0.5, output: 2.5, read: 0.05 })
@@ -3411,13 +3411,13 @@ const endTurn = ($: Engine, turnId: string, aborted = false) =>
 
 deTest('0.13.0 Review K3: Fork-Tokens nicht in den Ø-Tokens der Prüfung, Tage zählen nur eigene Aufrufe', async () => {
   const d = emptyDay()
-  bookModel(d, 'claude-sonnet-5-5', 'pruefung', 0.01, 2000, MODEL_USAGE)
-  bookModel(d, 'claude-sonnet-5-5', 'hinweis', 0.04, 5000)
-  const m = d.modelle['claude-sonnet-5-5']!
+  bookModel(d, 'claude-sonnet-5-6', 'pruefung', 0.01, 2000, MODEL_USAGE)
+  bookModel(d, 'claude-sonnet-5-6', 'hinweis', 0.04, 5000)
+  const m = d.modelle['claude-sonnet-5-6']!
   expect(m.hinweis.n).toBe(1)
   expect(m.in).toBe(3000)
   expect(modelCompare(d, { [dayKey(NOW)]: d })[0]?.tin).toBe(3000)
-  expect(dayModels(d)).toBe('Sonnet 5.5 1×')
+  expect(dayModels(d)).toBe('Sonnet 5.6 1×')
   const only = emptyDay()
   bookModel(only, 'claude-opus-5-5', 'hinweis', 0.04, 5000)
   expect(dayModels(only)).toBe('')
