@@ -4,7 +4,7 @@
 
 import type { ModelUsage } from 'claude-code'
 
-// Dollar je Million Tokens. haiku-5-5 und sonnet-5-5: Stand 2026-10-07 (platform.claude.com/docs/en/about-claude/pricing,
+// Dollar je Million Tokens. Zeilen 5.5, 5.6 und 5.2: Stand 2026-12-28 (platform.claude.com/docs/en/about-claude/pricing,
 // SPEC Nachtrag 0.4.3); übrige Zeilen aus mods/sidekick/hooks/cache.ts, Stand 2026-09-25. Kopie von cost-ledger 0.4.3, mit zwei
 // Abweichungen: `bareId` steht in `priceFor`, und `callCost` nimmt `ModelUsage` mit Pflichtfeldern (types@2.1.291:6214-6236;
 // gebucht wird nur, wenn der Fork `usage` liefert).
@@ -12,14 +12,19 @@ import type { ModelUsage } from 'claude-code'
 // den ganzen Aufruf (Haiku 5.5: zweite Preiszeile „for prompts over 100,000 tokens“, alle Spalten ×5).
 type Price = { input: number; output: number; read: number; long?: { above: number; factor: number } }
 const TABLE: readonly [string, Price][] = [
+  ['fable-5-2', { input: 8, output: 40, read: 0.2 }],
+  ['mythos-5-2', { input: 8, output: 40, read: 0.2 }],
   ['fable-5-1', { input: 10, output: 50, read: 0.25 }],
   ['mythos-5-1', { input: 10, output: 50, read: 0.25 }],
   ['fable-5', { input: 10, output: 50, read: 1 }],
+  ['mythos-5', { input: 10, output: 50, read: 1 }],
+  ['opus-5-6', { input: 4, output: 20, read: 0.2 }],
   ['opus-5-5', { input: 4, output: 20, read: 0.2 }],
   ['opus-5', { input: 5, output: 25, read: 0.5 }],
   ['opus-4-8', { input: 5, output: 25, read: 0.5 }],
   ['opus-4-7', { input: 5, output: 25, read: 0.5 }],
   ['opus-4-6', { input: 5, output: 25, read: 0.5 }],
+  ['sonnet-5-6', { input: 2, output: 10, read: 0.1 }],
   ['sonnet-5-5', { input: 2, output: 10, read: 0.1 }],
   ['sonnet-5', { input: 2, output: 10, read: 0.2 }],
   ['sonnet-4-6', { input: 3, output: 15, read: 0.3 }],
@@ -29,9 +34,11 @@ const TABLE: readonly [string, Price][] = [
 // Alias → Eintrag, wie cost-ledger (a57f8d4): `haiku` ist Haiku 5.5 (Probe 2.1.295; Haiku 5.5 als Hauptmodell ab 2.1.293,
 // rel/advisor.md:110), bis 2.1.291 war es Haiku 4.5. Der Fork läuft auf dem Modell der Hauptschleife (types@2.1.295:2620-2624);
 // quick-replies kennt es als API-ID aus turn.complete (types@2.1.295:13654, :13658-13660), die die TABLE direkt trifft.
+// Probe 2.1.331 (2026-12-28, `claude -p --model <alias>`): `opus` → 5.5, `sonnet` → 5.5, `fable` → 5.2; `mythos` ungeprüft, wie `fable`.
+// Auch eine Version, die noch nicht in TABLE steht (`opus-5-7`), bekommt den Preis der Familie, nicht den von `opus-5`.
 const FAMILY: readonly [string, string][] = [
-  ['fable', 'fable-5-1'],
-  ['mythos', 'mythos-5-1'],
+  ['fable', 'fable-5-2'],
+  ['mythos', 'mythos-5-2'],
   ['opus', 'opus-5-5'],
   ['sonnet', 'sonnet-5-5'],
   ['haiku', 'haiku-5-5'],
@@ -45,7 +52,7 @@ export function priceFor(model: string): { id: string } & Price {
     .replace(/\[.*?\]/g, '')
     .replace(/-\d{8}$/, '')
     .trim()
-  for (const [key, p] of TABLE) if (id === key || id.startsWith(key)) return { id: key, ...p }
+  for (const [key, p] of TABLE) if (id === key || (id.startsWith(key) && !/^-\d{1,2}(?!\d)/.test(id.slice(key.length)))) return { id: key, ...p }
   for (const [fam, key] of FAMILY) {
     const hit = TABLE.find(([k]) => k === key)
     if (id.includes(fam) && hit) return { id: key, ...hit[1] }

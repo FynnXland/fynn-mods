@@ -3310,3 +3310,17 @@ for (const lang of ['en', 'de'] as const)
     expect(plan).not.toMatch(/5x|20x/)
     expect(await w.ledger($, 'limits')).not.toMatch(/Max 5x|Max 20x/)
   })
+
+test('0.12.6: Preise 5.6 und 5.2; unbekannte Version wie die Familie, `opus-5` bleibt', () => {
+  const p = (m: string) => { const { input, output, read } = priceFor(m); return [input, output, read] }
+  for (const m of ['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-opus-5-5', 'opus', 'claude-opus-5-7']) expect(p(m)).toEqual([4, 20, 0.2])
+  for (const m of ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'sonnet', 'claude-sonnet-5-7']) expect(p(m)).toEqual([2, 10, 0.1])
+  for (const m of ['claude-fable-5-2', 'claude-mythos-5-2', 'fable']) expect(p(m)).toEqual([8, 40, 0.2])
+  expect(p('claude-fable-5-1')).toEqual([10, 50, 0.25])
+  expect(p('claude-mythos-5')).toEqual([10, 50, 1])
+  expect(p('claude-opus-5')).toEqual([5, 25, 0.5])
+  expect(p('claude-opus-5-20260401')).toEqual([5, 25, 0.5])
+  expect(priceFor('claude-opus-5-6').id).toBe('opus-5-6')
+  // Der Name folgt der ID selbst; ein Alias zählt als die Version, die Claude Code 2.1.331 dafür startet
+  expect([modelKey('claude-opus-5-6[1m]'), modelKey('opus'), modelKey('claude-opus-5-7')]).toEqual(['opus-5-6', 'opus-5-5', 'opus-5-7'])
+})

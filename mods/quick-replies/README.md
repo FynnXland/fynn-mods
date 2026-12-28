@@ -4,7 +4,7 @@ After Claude answers, Claude Code often suggests your next message itself (the g
 
 Texts are English by default; set `language` to `de` for German.
 
-Requires Claude Code **2.1.323 or later** · tested with **v2.1.325** · Plugin version **0.8.7**
+Requires Claude Code **2.1.323 or later** · tested with **v2.1.331** · Plugin version **0.8.8**
 
 ## Display
 
@@ -143,6 +143,7 @@ claude --plugin-dir <path-to-clone>/mods/quick-replies
 
 ## Changes
 
+- **0.8.8**: prices for Opus 5.6, Sonnet 5.6 and Fable 5.2 in the cost shown by `/replies status`; Opus 5.6 was priced like Opus 5. A version quick-replies does not know yet counts like its family.
 - **0.8.7**: desktop app: a tighter pill. Rows are 8 px apart instead of 12 px (`rowGap: 'xs'`), and in the 2 × 2 layout the right column now follows the left one (12 px gap, `columnGap: 'sm'`) instead of starting at half the width. The grey hover area of a suggestion still leaves its neighbours free. The terminal is unchanged.
 - **0.8.6**: band.ts: in the desktop app the empty line between band rows is gone (about 12 px, for example between sidekick's hint and tune-strip's bar). Each row now goes through the engine on its own, and the band keeps a small gap, `rowGap: 'xs'`: 8 px in the desktop app, 0 rows in the terminal and VS Code, so those look as before. Update the band mods together (clawd-buddy 0.16.4, limit-bars 0.17.5, prompt-deck 0.1.1, quick-replies 0.8.6, sidekick 0.31.2, tune-strip 0.12.5). No other change.
 - **0.8.5**: band.ts: prompt-deck as level 10 above the base row, sidekick back on top (level 50); language switch also covers prompt-deck. Update the band mods together (clawd-buddy 0.16.3, limit-bars 0.17.4, quick-replies 0.8.5, tune-strip 0.12.4, sidekick 0.29.0, prompt-deck 0.1.0). No other change.

@@ -82,7 +82,7 @@ export function observeStep(mem: CacheMem, u: StepUsage, startedAt: number, afte
   return { mem: next, coldWritten }
 }
 
-// Dollar je Million Tokens (Claude-API-Preistabelle, Stand 2026-10-07, docs „Pricing“). Schreiben kostet 1,25 × Input
+// Dollar je Million Tokens (Claude-API-Preistabelle, Stand 2026-12-28, docs „Pricing“). Schreiben kostet 1,25 × Input
 // (5-min-TTL) bzw. 2 × (1 h). Längere IDs zuerst: 'opus-5' darf 'opus-5-5' nicht schlucken.
 // `long`: Haiku 5.5 kostet bei einem Prompt über 100 000 Tokens das Fünffache (0,50/0,05 statt 0,10/0,01; 1-h-Schreiben
 // 1,00 statt 0,20, docs „Pricing“). Annahme (Schluss, die Preisseite zählt den Prompt nicht wörtlich aus): Prompt sind alle
@@ -92,14 +92,19 @@ export function observeStep(mem: CacheMem, u: StepUsage, startedAt: number, afte
 // eine Schätzung (SPEC, Bau 0.6.1).
 type Price = { input: number; read: number; long?: { above: number; factor: number } }
 const TABLE: readonly [string, Price][] = [
+  ['fable-5-2', { input: 8, read: 0.2 }],
+  ['mythos-5-2', { input: 8, read: 0.2 }],
   ['fable-5-1', { input: 10, read: 0.25 }],
   ['mythos-5-1', { input: 10, read: 0.25 }],
   ['fable-5', { input: 10, read: 1 }],
+  ['mythos-5', { input: 10, read: 1 }],
+  ['opus-5-6', { input: 4, read: 0.2 }],
   ['opus-5-5', { input: 4, read: 0.2 }],
   ['opus-5', { input: 5, read: 0.5 }],
   ['opus-4-8', { input: 5, read: 0.5 }],
   ['opus-4-7', { input: 5, read: 0.5 }],
   ['opus-4-6', { input: 5, read: 0.5 }],
+  ['sonnet-5-6', { input: 2, read: 0.1 }],
   ['sonnet-5-5', { input: 2, read: 0.1 }],
   ['sonnet-5', { input: 2, read: 0.2 }],
   ['sonnet-4-6', { input: 3, read: 0.3 }],
@@ -109,9 +114,11 @@ const TABLE: readonly [string, Price][] = [
 // Der Alias `haiku` ist seit Claude Code 2.1.293 Haiku 5.5 (Probe unter 2.1.295: modelUsage nur claude-haiku-5-5, Kosten zu
 // den Listenpreisen von Haiku 5.5; Befund cost-ledger a57f8d4, SPEC Nachtrag 0.7.2). Volle IDs wie claude-haiku-4-5-… treffen
 // weiter die Tabelle oben.
+// Probe 2.1.331 (2026-12-28, `claude -p --model <alias>`): `opus` → 5.5, `sonnet` → 5.5, `fable` → 5.2; `mythos` ungeprüft, wie `fable`.
+// Auch eine Version, die noch nicht in TABLE steht (`opus-5-7`), bekommt den Preis der Familie, nicht den von `opus-5`.
 const FAMILY: readonly [string, string][] = [
-  ['fable', 'fable-5-1'],
-  ['mythos', 'mythos-5-1'],
+  ['fable', 'fable-5-2'],
+  ['mythos', 'mythos-5-2'],
   ['opus', 'opus-5-5'],
   ['sonnet', 'sonnet-5-5'],
   ['haiku', 'haiku-5-5'],
@@ -132,7 +139,7 @@ export function priceFor(model: string, promptTokens?: number): { id: string; in
     const f = p.long && (promptTokens ?? 0) > p.long.above ? p.long.factor : 1
     return { id: key, input: p.input * f, read: p.read * f }
   }
-  for (const [key, p] of TABLE) if (id === key || id.startsWith(key)) return out(key, p)
+  for (const [key, p] of TABLE) if (id === key || (id.startsWith(key) && !/^-\d{1,2}(?!\d)/.test(id.slice(key.length)))) return out(key, p)
   for (const [fam, key] of FAMILY) {
     const hit = TABLE.find(([k]) => k === key)
     if (id.includes(fam) && hit) return out(key, hit[1])

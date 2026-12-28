@@ -875,3 +875,16 @@ test('0.14.0 englischer Text in /cache und /bars help', { options: { language: '
   const help = (await $.command.run({ command: 'bars', args: 'help' } as never)).text as string
   expect(help).toMatch(/on \(sidekick is asking right now\)/)
 })
+
+test('0.17.6: Preise 5.6 und 5.2; unbekannte Version wie die Familie, `opus-5` bleibt', () => {
+  const p = (m: string) => { const { input, read } = priceFor(m); return [input, read] }
+  for (const m of ['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-opus-5-5', 'opus', 'claude-opus-5-7']) expect(p(m)).toEqual([4, 0.2])
+  for (const m of ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'sonnet', 'claude-sonnet-5-7']) expect(p(m)).toEqual([2, 0.1])
+  for (const m of ['claude-fable-5-2', 'claude-mythos-5-2', 'fable']) expect(p(m)).toEqual([8, 0.2])
+  expect(p('claude-fable-5-1')).toEqual([10, 0.25])
+  expect(p('claude-mythos-5')).toEqual([10, 1])
+  expect(p('claude-opus-5')).toEqual([5, 0.5])
+  expect(p('claude-opus-5-20260401')).toEqual([5, 0.5])
+  expect(priceFor('claude-opus-5-6').id).toBe('opus-5-6')
+  expect(Math.abs(rewriteCost(300_000, 'claude-opus-5-6', 60) - 2.4) < 1e-9).toBe(true)
+})

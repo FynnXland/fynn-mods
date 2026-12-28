@@ -137,3 +137,15 @@ test('gehaltene Ziffer: eine oder mehrfach dieselbe von 1–4, sonst 0', () => {
   expect(heldDigit('4444')).toBe(4)
   expect(['', '0', '5', '12', '11 ', '1a', '١'].map(heldDigit)).toEqual([0, 0, 0, 0, 0, 0, 0])
 })
+
+test('0.8.8: Preise 5.6 und 5.2; unbekannte Version wie die Familie, `opus-5` bleibt', () => {
+  const p = (m: string) => { const { input, output, read } = priceFor(m); return [input, output, read] }
+  for (const m of ['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-opus-5-5', 'opus', 'claude-opus-5-7']) expect(p(m)).toEqual([4, 20, 0.2])
+  for (const m of ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'sonnet', 'claude-sonnet-5-7']) expect(p(m)).toEqual([2, 10, 0.1])
+  for (const m of ['claude-fable-5-2', 'claude-mythos-5-2', 'fable']) expect(p(m)).toEqual([8, 40, 0.2])
+  expect(p('claude-fable-5-1')).toEqual([10, 50, 0.25])
+  expect(p('claude-mythos-5')).toEqual([10, 50, 1])
+  expect(p('claude-opus-5')).toEqual([5, 25, 0.5])
+  expect(p('claude-opus-5-20260401')).toEqual([5, 25, 0.5])
+  expect(priceFor('claude-opus-5-6').id).toBe('opus-5-6')
+})

@@ -4,7 +4,7 @@ A cost ledger across all your chats. After every answer, cost-ledger records wha
 
 > Texts are English by default; set `language` to `de` for German.
 
-Tested with Claude Code **v2.1.325** · Plugin version **0.12.5** · Requires Claude Code v2.1.318 or later
+Tested with Claude Code **v2.1.331** · Plugin version **0.12.6** · Requires Claude Code v2.1.318 or later
 
 ## Usage
 
@@ -45,7 +45,7 @@ On a subscription, the overview has two plain lines under the totals: `Plan Ultr
 **What gets counted:**
 
 - **Chats:** after every turn, the difference in `usage().cost.usd`, booked to today. Subagents are included (verified). Remaining costs are booked at session end and before `/ledger`.
-- **Mods:** every `$.model.complete` / `fork` / `classify` call by another mod, with count and amount, priced with cost-ledger's own price table (Haiku 5.5 and Sonnet 5.5 as of 2026-10-07, the other models as of 2026-09-25). `classify` only counts the number of calls. These costs are **not** part of `/cost`. Since 0.8.0 every amount in the overview, `/ledger chats`, `/ledger projects` and `/ledger here` includes the mod calls of that chat; the line “Of that, mod calls” in the overview lists them by mod.
+- **Mods:** every `$.model.complete` / `fork` / `classify` call by another mod, with count and amount, priced with cost-ledger's own price table (as of 2026-12-28; before 0.12.6, calls on Opus 5.6 were priced like Opus 5 and calls on Fable 5.2 like Fable 5, and amounts booked then stay as they are). `classify` only counts the number of calls. These costs are **not** part of `/cost`. Since 0.8.0 every amount in the overview, `/ledger chats`, `/ledger projects` and `/ledger here` includes the mod calls of that chat; the line “Of that, mod calls” in the overview lists them by mod.
 - **Project:** the folder the chat was started in (Claude Code only reports a repository name for repositories on its own allowlist); worktrees under `.claude/worktrees/` count toward the main folder. Runs with `claude -p` are listed as **Script runs**.
 - **Chat name:** the session title if Claude Code reports one (the desktop app does not), otherwise the start of your first message (at most 50 characters, without commands; not for `-p` script runs). These 50 characters are kept in the local plugin store. Chats without a message are called **Chat from Oct 6 14:05** (date and time of the first booking).
 - **Limit windows:** every answer and every mod call is also credited to the current 5-hour and weekly window, as Claude Code reports them (`usage().rateLimits`: % used and reset time). A window is identified by its reset time. If the window has already reset and no new answer has reported the next one, the amount waits and goes into the next window. `% used` is the highest value seen in the window.
