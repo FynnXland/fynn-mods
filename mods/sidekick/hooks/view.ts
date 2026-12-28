@@ -4,7 +4,7 @@
 // ganzzahliger Prozentbreite (Kommaprozente verwirft er, cost-ledger-Befund), im Terminal dünne `▄`.
 import type { RenderElement, RenderNode } from 'claude-code'
 import { tokensText, t, usdFine, usdText } from './i18n.js'
-import { ARTS, NOTE_COLS, ROLES, noteCount, active, compareNote, dayModels, dayRows, factorText, hasTipp, keyDate, missShare, modelCompare, perText, modelRows, periodTitle, ratioOf, savedOf, secsText, spanLabel, spanOf, stufenSpread, tipRuns, tipSaved, tipsRows } from './logic.js'
+import { ARTS, NOTE_COLS, ROLES, noteCount, active, compareNote, dayModels, dayRows, factorText, hasTipp, kaltLines, keyDate, missShare, modelCompare, perText, modelRows, periodTitle, ratioOf, savedOf, secsText, spanLabel, spanOf, stufenSpread, tipRuns, tipSaved, tipsRows } from './logic.js'
 import type { Day, Period, Span } from './logic.js'
 import { modelLabel } from './models.js'
 import { RULE_IDS } from './wartung.js'
@@ -200,6 +200,8 @@ function countsBlock(d: Day): RenderElement {
     // Ausbau 0.30.0: sidekick-Chat
     ...(d.chat.n || d.chat.fehler ? [x.chat.savingsRow(d.chat.n, usdText(d.chat.usd), d.chat.fehler, d.chat.skill, d.chat.kopiert + d.chat.url, d.chat.befehl, d.chat.entwurf)] : []),
     x.coldWithout(d.kaltOhne.n, usdText(d.kaltOhne.usd)),
+    // Nachtrag 0.33.0 C: Aufschlüsselung, eingerückt
+    ...kaltLines(d).map((k) => `  ${k}`),
     x.skillsUsed(sk.slice(0, 8).map(([k, v]) => `${k} ${v}×`).join(', ')),
   ]
   return col({}, [heading(x.vCountsHead), ...lines.map((l) => text(plain(l)))])

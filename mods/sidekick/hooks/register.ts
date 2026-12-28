@@ -8,10 +8,8 @@ import type { EngineInterface, On, RenderElement, RenderNode, Timer, UiPressArgu
 import { cacheState, cleanMem, completeCost, dayKey, emptyMem, hhmm, observeStep, parseTokens, rewriteCost, totalInput, ttlOf } from './cache.js'
 import { lang, setLang, shortDate, spanText, t, tokensText, usdText } from './i18n.js'
 import { isLanguage, languageCommand } from './language.js'
-import { NOTES_KEEP, NOTES_WORDS, addTopic, afterOwnMessage, cleanNote, cleanTopics, nonNeg, normTopic, noteBg, notesPrompt, parseNote, shouldCheck, skipAfter } from './notes.js'
-import type { Note } from './notes.js'
-import { CATALOG as CATALOG_SPEC, CHAT, CHECK, HANDOFF, QUEUE, RATE, TIP_TARGETS, modelLabel, modelName } from './models.js'
-import { CHAT_NARROW, CHAT_QUESTION_MAX, addTurn, inputRows, cardMeta, chatCard, chatPerQuestion, chatPrompt, chatSystem, chatText, cleanChat, emptyChat, offeredIds, parseChat, rawAnswer, skillText } from './chat.js'
+import { CATALOG as CATALOG_SPEC, CHAT, CHECK, HANDOFF, RATE, TIP_TARGETS, modelLabel, modelName } from './models.js'
+import { CHAT_NARROW, CHAT_QUESTION_MAX, addTurn, boxBg, inputRows, cardMeta, chatCard, chatPerQuestion, chatPrompt, chatSystem, chatText, cleanChat, emptyChat, offeredIds, parseChat, rawAnswer, skillText } from './chat.js'
 import type { ChatAnswer, ChatState, ChatTurn } from './chat.js'
 import {
   CATALOG,
@@ -27,7 +25,6 @@ import {
   gapOk,
   isInstalled,
   launchOf,
-  loopSkill,
   mcpServers,
   parseCatalog,
   serverState,
@@ -35,7 +32,7 @@ import {
   yieldedTo,
 } from './catalog.js'
 import type { CatalogEntry, CatalogVerdict } from './catalog.js'
-import { QUEUE_TAIL, isHostNote, laterByVerdict, laterPrefix, parseQueue, queuePrompt, queueRule, queueSystem, stripLeadReminders } from './queue.js'
+import { isHostNote, stripLeadReminders } from './hosttext.js'
 import type { CacheMem, CompleteUsage, StepUsage } from './cache.js'
 import { LEVEL, arrange, layer } from './band.js'
 import { changed, migrateSettings, readSettings, writeNote, writeSettings } from './settings.js'
@@ -56,12 +53,9 @@ import {
   applySetting,
   book,
   bookModel,
-  bookNote,
   bookingStep,
-  countNote,
   cacheText,
   checkPrompt,
-  isHostText,
   lastReply,
   checkSystem,
   cleanLedger,
@@ -71,7 +65,6 @@ import {
   cut,
   handoffEstimate,
   handoffPrompt,
-  hintLine,
   isHelp,
   lineCommand,
   handoffSystem,
@@ -91,6 +84,8 @@ import {
   tipsSwitch,
   bookRate,
   bookTip,
+  bookKalt,
+  warmCost,
   briefMatches,
   BRIEF_PREFIX,
   cleanBrief,
@@ -109,64 +104,22 @@ import {
   tipRuns,
   tipSaved,
   TIP_WAYS,
-  LOOP_AT,
-  applyLoop,
-  isKorrektur,
-  loopChoices,
   whyOf,
-  bookPrompts,
-  bookQueue,
   bookCatalog,
   bookChat,
   countChat,
-  countPrompt,
-  countQueue,
   countCatalog,
   HANDOFF_KEEP,
   chooseMethod,
   cleanHandoffs,
   countWay,
-  forkCost,
   forkPrompt,
   handoffBody,
   nextOf,
-  suggestDue,
   withFacts,
 } from './logic.js'
-import type { Art, Booking, BuddyWhy, Choice, Day, HandoffHow, HandoffRec, Ignored, Ledger, Level, Loop, LoopChoice, MethodOut, NoteField, Period, Rate, Runtime, Settings, Skill, TipWay, Tips, Trigger, Verdict } from './logic.js'
+import type { Art, Booking, BuddyWhy, Choice, Day, HandoffHow, HandoffRec, Ignored, KaltWo, Ledger, Level, MethodOut, Period, Rate, Runtime, Settings, TipWay, Tips, Trigger, Verdict } from './logic.js'
 import { savingsTree } from './view.js'
-import {
-  DECK_CMD,
-  checkName,
-  cleanDeckSaved,
-  cleanSaved,
-  deckAnswer,
-  deckLaterAt,
-  migrateArgs,
-  movedTarget,
-  preview,
-  addSeen,
-  cleanSeen,
-  HAIKU_PER_DAY,
-  addRecent as addPromptRecent,
-  candidates,
-  cleanBudget,
-  cleanRecent,
-  intentGroup,
-  intentPrompt,
-  intentSystem,
-  knownIntents,
-  nearSaved,
-  parseIntent,
-  parseProposal,
-  proposePrompt,
-  proposeSystem,
-  recentOf,
-  remembers,
-  seenSet,
-  useBudget,
-} from './prompts.js'
-import type { DeckAnswer, DeckItem, Recent as PromptRecent } from './prompts.js'
 import { helpMarkdown, helpTree } from './help.js'
 import type { HelpData } from './help.js'
 import { sidekickHelp } from './helpdata.js'
@@ -217,14 +170,7 @@ const MODE_RED = '#F85149'
  * Wartungszeile (Ausbau 0.16.0): `wid` die Regel, `why` die Erklärung hinter „?“, `filled`: der Befehl steht schon im Eingabefeld.
  */
 // `cat` (Ausbau 0.25.0): Hinweiszeile des Skill-Katalogs; `cmd` ist dann die Installationszeile (auch ohne `/`, z. B. `uv tool install …`)
-type HintRow = { id: string; line: string; sent?: string; cmd?: string; ran?: boolean; wid?: RuleId; why?: string; filled?: boolean; offer?: Offer; offerDone?: 'saved' | 'no'; cat?: string; muted?: boolean }
-/** Angebot „Als Befehl speichern“ (Nachtrag 0.21.0): Haikus Name und Fassung, dazu die Einträge der Gruppe (`prompts:seen`). */
-type Offer = { name: string; text: string; ids: string[] }
-function cleanOffer(v: unknown): Offer | null {
-  const o = (v && typeof v === 'object' ? v : null) as Record<string, unknown> | null
-  if (!o || typeof o.name !== 'string' || typeof o.text !== 'string' || !Array.isArray(o.ids)) return null
-  return { name: o.name, text: o.text, ids: o.ids.filter((x): x is string => typeof x === 'string') }
-}
+type HintRow = { id: string; line: string; sent?: string; cmd?: string; ran?: boolean; wid?: RuleId; why?: string; filled?: boolean; cat?: string; muted?: boolean }
 
 /** Was der Sidekick je Session weiß; `$.store` `sitzung:<sessionId>` (SPEC Zustand). */
 type Sitzung = {
@@ -234,7 +180,7 @@ type Sitzung = {
   ignored: Ignored
   hints: HintRow[] // Hinweis-Zeilen, an die Message-ID gebunden (höchstens 30)
   last: { line: string; art: Art; at: number } | null // letzter Hinweis
-  open: { art: Art; skill: string; ctx: number } | null // gezeigte Zeile, noch nicht angenommen
+  open: { art: Art; ctx: number } | null // gezeigte Zeile, noch nicht angenommen
   commits: number
   commit: { sha: string; at: number } | null
   wartung: boolean // Wartungs-Hinweis in dieser Session schon geprüft (einmal pro Session, SPEC Nachtrag 0.2.0)
@@ -245,14 +191,7 @@ type Sitzung = {
   wartung2: boolean
   wartungCommits: number
   ownAt: number
-  note: Note | null // „Gut zu wissen“ über dem Prompt (Nachtrag 0.13.0)
   leitsatz: boolean // Modell-Tipp (Ausbau 0.18.0): Leitsatz in dieser Session schon angehängt
-  // Korrektur-Schleife (Ausbau 0.19.0, Verhalten 2): Korrekturen in Folge, Commits beim Start der Serie, Frage in dieser Serie schon
-  // gestellt, letzte Nachricht ging mit Denkanstoß raus (Gegenprobe bei der nächsten)
-  korr: number
-  korrCommits: number
-  korrAsked: boolean
-  nudged: boolean
   // Zusammenfassungs-Zähler (Verhalten 3): Compactions dieses Chats (nur `session.compact`), Marke bei der 2. und 4. (0 = keine),
   // B2: die nächste Anfrage folgt auf eine Compaction (kein Kaltstart, keine Kalt-Rückfrage)
   compacts: number
@@ -261,8 +200,6 @@ type Sitzung = {
   // Skill-Katalog (Ausbau 0.25.0): in diesem Chat schon angebotene Einträge; `catAsk` = `own` bei der letzten Katalog-Rückfrage (0 = nie)
   catOffered: string[]
   catAsk: number
-  // „Gut zu wissen“, Teil C (0.29.0): Themen (Vergleichsform), die in diesem Chat schon als „schlimmer geworden“ wiederkamen
-  worse: string[]
 }
 
 /** Offener Wartungs-Hinweis; `at`: seit wann er wartet (Review 0.12.0 K5: in einer anderen Session gezeigt oder erledigt → verfällt). */
@@ -270,7 +207,7 @@ type Offen = WHint & { at?: number }
 const offenOf = (h: WHint, now: number): Offen => ({ ...h, at: (h as Offen).at ?? now })
 
 function emptySitzung(): Sitzung {
-  return { summary: '', recent: [], own: 0, ignored: {}, hints: [], last: null, open: null, commits: 0, commit: null, wartung: false, wartungOffen: null, wartung2: false, wartungCommits: 0, ownAt: 0, note: null, leitsatz: false, korr: 0, korrCommits: 0, korrAsked: false, nudged: false, compacts: 0, compactMark: 0, afterCompact: false, catOffered: [], catAsk: 0, worse: [] }
+  return { summary: '', recent: [], own: 0, ignored: {}, hints: [], last: null, open: null, commits: 0, commit: null, wartung: false, wartungOffen: null, wartung2: false, wartungCommits: 0, ownAt: 0, leitsatz: false, compacts: 0, compactMark: 0, afterCompact: false, catOffered: [], catAsk: 0 }
 }
 
 /** Offener Wartungs-Hinweis aus dem Store, tolerant gelesen (fehlt oder kaputt → null). */
@@ -296,7 +233,7 @@ function cleanSitzung(v: unknown): Sitzung {
   if (o.ignored && typeof o.ignored === 'object') s.ignored = o.ignored
   if (Array.isArray(o.hints))
     s.hints = o.hints
-      .filter((h: any) => h && typeof h.id === 'string' && typeof h.line === 'string')
+      .filter((h: any) => h && typeof h.id === 'string' && typeof h.line === 'string' && !h.offer) // `offer`: Speicher-Angebot bis 0.34.0
       .map((h: any) => ({
         id: h.id,
         line: h.line,
@@ -309,8 +246,6 @@ function cleanSitzung(v: unknown): Sitzung {
         ...(typeof h.why === 'string' && h.why ? { why: h.why } : {}),
         ...(h.filled === true ? { filled: true } : {}),
         ...(h.muted === true ? { muted: true } : {}),
-        ...(cleanOffer(h.offer) ? { offer: cleanOffer(h.offer)! } : {}),
-        ...(h.offerDone === 'saved' || h.offerDone === 'no' ? { offerDone: h.offerDone } : {}),
       }))
       .slice(-30)
   if (o.last && typeof o.last.line === 'string') s.last = o.last
@@ -322,19 +257,13 @@ function cleanSitzung(v: unknown): Sitzung {
   if (o.wartung2 === true) s.wartung2 = true
   if (typeof o.wartungCommits === 'number') s.wartungCommits = o.wartungCommits
   if (typeof o.ownAt === 'number') s.ownAt = o.ownAt
-  s.note = cleanNote(o.note)
   if (o.leitsatz === true) s.leitsatz = true
   const nat = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0)
-  s.korr = nat(o.korr)
-  s.korrCommits = nat(o.korrCommits)
-  if (o.korrAsked === true) s.korrAsked = true
-  if (o.nudged === true) s.nudged = true
   s.compacts = nat(o.compacts)
   s.compactMark = o.compactMark === 2 || o.compactMark === 4 ? o.compactMark : 0
   if (o.afterCompact === true) s.afterCompact = true
   if (Array.isArray(o.catOffered)) s.catOffered = o.catOffered.filter((x: unknown): x is string => typeof x === 'string' && !!byId(x))
   s.catAsk = nat(o.catAsk)
-  if (Array.isArray(o.worse)) s.worse = o.worse.filter((x: unknown): x is string => typeof x === 'string').slice(-NOTES_KEEP)
   return s
 }
 
@@ -379,7 +308,7 @@ let mem: CacheMem = emptyMem()
 let ses: Sitzung = emptySitzung()
 // Einstellungen (0.23.0, docs/SETTINGS-SPEC.md §4, §5): einzige Quelle ist userConfig. Befehle schreiben die Felder über
 // hooks/settings.ts (Terminal: $.config.set, die Mod lädt neu; Desktop/-p: claude plugin configure, hier sofort nachgezogen).
-// Im Store `runtime` bleiben nur die zuletzt aktive Stufe und Zähler/Ruhe von Modell-Tipp und Schleife. Die Store-Werte `settings`
+// Im Store `runtime` bleiben nur die zuletzt aktive Stufe und Zähler/Ruhe vom Modell-Tipp. Die Store-Werte `settings`
 // und `hints.on`/`hints.auditMin` (bis 0.22.0) werden einmal umgezogen.
 const SELF = 'sidekick'
 let cfg: Values = readSettings(SETTINGS, undefined)
@@ -470,10 +399,9 @@ async function migrate($: EngineInterface): Promise<(() => Promise<void>) | null
 // `alt`: die gesendete Fassung; der Desktop zeigt in der Sprechblase das Original, daher passen beide Texte
 let pending: { text: string; alt?: string; line: string; sent?: string; cmd?: string; wid?: RuleId; why?: string; cat?: string } | null = null
 let askedCold = false // „Trotzdem senden“ im Kalt-Dialog: der folgende Kaltstart war gefragt, zählt nicht als „ohne Rückfrage“
-let skillCache: { at: number; list: Skill[] } | null = null
 type Breakdown = Awaited<ReturnType<EngineInterface['session']['usage']>>['context']['breakdown']
 type Cmd = Awaited<ReturnType<EngineInterface['command']['list']>>[number]
-// Ein breakdown-Aufruf (lokale Schätzung, kostenlos) und die Befehlsliste, geteilt von Skill-Liste und Wartungs-Hinweisen
+// Ein breakdown-Aufruf (lokale Schätzung, kostenlos) und die Befehlsliste, geteilt von Wartungs-Hinweisen, Katalog und Knöpfen
 type BaseCache = { at: number; b: Breakdown | undefined; cmds: Cmd[] }
 let baseCache: BaseCache | null = null
 let basePending: Promise<BaseCache> | null = null // ein laufender Aufruf wird geteilt (Wartung parallel zur Prüfung)
@@ -515,8 +443,8 @@ function stripeSvg(): string {
 
 /**
  * sidekicks Zeile im Band (Ausbau 0.29.0, BAND-SPEC-2 §11): wieder die oberste Ebene `layer:50:sidekick` wie bis 0.28.0, im Desktop
- * mit dem blauen Streifen darunter (Nachtrag 0.15.2). Inhalt: Übergabe-Box oder Hinweis/Vorschlag; die Knöpfe zeichnet seit 0.29.0
- * prompt-deck (`layer:10`). Svg gibt es nur auf entfernten Oberflächen (types:3795-3800). Leer: keine Zeile, der Aufrufer gibt `next(e)`.
+ * mit dem blauen Streifen darunter (Nachtrag 0.15.2). Inhalt: seit 0.35.0 nur die Übergabe-Box.
+ * Svg gibt es nur auf entfernten Oberflächen (types:3795-3800). Leer: keine Zeile, der Aufrufer gibt `next(e)`.
  */
 function sidekickLayer(views: readonly RenderNode[], surface: string): RenderElement {
   if (surface !== 'desktop') return layer(LEVEL.sidekick, 'sidekick', views, { flexShrink: 0 })
@@ -526,20 +454,8 @@ function sidekickLayer(views: readonly RenderNode[], surface: string): RenderEle
 }
 
 /**
- * Steht die Pille von quick-replies (`quick-replies.band`, docs/BAND.md „Absprachen“)? Seit Band 2 sieht sidekick fremde Zeilen
- * nicht mehr (en/interface.md:200-204); das Lesen in `ui.render` abonniert den Wert (Probe §4). Fehler: als „steht nicht“.
- */
-async function qrShown($: EngineInterface): Promise<boolean> {
-  try {
-    return (await $.state.get({ plugin: 'quick-replies', key: 'band' })).value?.shown === true
-  } catch {
-    return false
-  }
-}
-
-/**
- * Als Nachricht des Nutzers senden, ohne Plugin-Rahmen (types@2.1.319:9699-9711); sendet, sobald die Session ruht. Ein Weg für die
- * Übergabe, gespeicherte Prompts und die Warteschlange (Ausbau 0.24.0).
+ * Als Nachricht des Nutzers senden, ohne Plugin-Rahmen (types@2.1.319:9699-9711); sendet, sobald die Session ruht. Der Weg für
+ * die Übergabe.
  */
 function asUser($: EngineInterface, text: string) {
   return $.prompt.submit({ text, asUser: true })
@@ -648,8 +564,6 @@ function startColdTimer($: EngineInterface) {
   if (coldTimer) return
   coldTimer = tick($, 60000, () => {
     refreshCold($).catch(() => {})
-    // Vorschlag kurz vor Ablauf (Ausbau 0.22.0): derselbe Minutentakt, zeichnet nur beim Ein- und Ausblenden
-    checkSuggest($).catch(() => {})
   })
 }
 
@@ -660,10 +574,7 @@ function startColdTimer($: EngineInterface) {
 // `cold` (Ausbau 0.20.0): nur `true` oder fehlend; auf `off` fehlt es immer (coldOf)
 // `handoff` (0.26.0, BAND-SPEC-2 §4): nur `true` oder fehlend; `true`, solange die Übergabe-Box steht (`busy !== null`), auf jeder
 // Stufe. quick-replies zeichnet dann keine Zeile (Selbstausblenden statt Herausfiltern im Band)
-// `later` (0.29.0, prompt-deck SPEC „Absprachen“): nur `true` oder fehlend; `true`, solange der Knopf „Danach“ von prompt-deck gelten
-// darf (Zug läuft, Stufe Begleiter, `queue` an). `laterUsed`: `at` der zuletzt verbrauchten Markierung `prompt-deck.later`; prompt-deck
-// löscht sie daraufhin (Bau-Ergänzung, sonst bliebe „Danach ✓“ nach dem Verbrauch stehen)
-type Status = { level: Level; busy: boolean; tip?: string; cold?: true; handoff?: true; later?: true; laterUsed?: number }
+type Status = { level: Level; busy: boolean; tip?: string; cold?: true; handoff?: true }
 let statusLast: string | undefined = undefined // `undefined` = unbekannt (nach einem Neuladen): sicher schreiben
 let statusChain: Promise<unknown> = Promise.resolve()
 /**
@@ -686,12 +597,6 @@ function noteMode($: EngineInterface, surface: string, err: string) {
 
 /** Arbeitet sidekick gerade: Prüfung (`check`), offene Rückfrage (`stop`), Übergabe (`handoff`) oder eine Box (Übergabe). */
 const busyNow = () => buddyKind === 'check' || buddyKind === 'stop' || buddyKind === 'handoff' || busy !== null
-/** Danach-Knopf von prompt-deck (Ausbau 0.29.0, Verhalten 5): `at` der zuletzt verbrauchten Markierung, null = noch keine. */
-let laterUsed: number | null = null
-/** Beginn der laufenden (bzw. letzten) Runde: Zeit des ersten `turn.step` ohne `agentId` nach einem `turn.complete`; 0 = noch keine. */
-let turnStartAt = 0
-/** Darf „Danach“ gelten (`sidekick.status.later`): Zug läuft, Stufe Begleiter, `queue` an. */
-const laterOpen = () => turnRunning && settings.level === 'guide' && cfg.queue !== false
 function pushStatus($: EngineInterface) {
   const tipName = tip && !tip.ended && tip.way === 'chat' ? modelName(tip.to) : ''
   const cold = coldNow && settings.level !== 'off'
@@ -701,8 +606,6 @@ function pushStatus($: EngineInterface) {
     ...(tipName ? { tip: tipName } : {}),
     ...(cold ? { cold: true as const } : {}),
     ...(busy !== null ? { handoff: true as const } : {}),
-    ...(laterOpen() ? { later: true as const } : {}),
-    ...(laterUsed !== null ? { laterUsed } : {}),
   }
   const key = JSON.stringify(value)
   if (key === statusLast) return
@@ -740,8 +643,6 @@ async function bindNow($: EngineInterface): Promise<void> {
   statusLast = undefined
   mem = emptyMem()
   ses = emptySitzung()
-  // „An Claude geben“ (Ausbau 0.27.1): ein offenes `pass` gehört zur alten Session und verfällt still
-  pass = null
   // sidekick-Chat (Ausbau 0.30.0, Review S3): eine laufende Antwort gehört zum alten Chat
   try {
     chatAbort?.abort()
@@ -802,7 +703,7 @@ function bookDay($: EngineInterface, at: number, fn: (d: Day) => void) {
   return bookNow($, at, (l) => book(l, at, fn))
 }
 
-/** Skill-Namen aus der lokalen Schätzung (kostenlos, types:2150-2168), die Beschreibung aus `$.command.list()` (types:1650-1668). */
+/** Kontext-Aufschlüsselung (lokale Schätzung, kostenlos, types:2150-2168) und Befehlsliste (types:1650-1668), 30 min gemerkt. */
 async function loadBase($: EngineInterface, now: number): Promise<BaseCache> {
   if (baseCache && now - baseCache.at < 30 * 60000) return baseCache
   if (!basePending) {
@@ -816,18 +717,6 @@ async function loadBase($: EngineInterface, now: number): Promise<BaseCache> {
     })
   }
   return basePending
-}
-
-async function loadSkills($: EngineInterface, now: number): Promise<Skill[]> {
-  if (skillCache && now - skillCache.at < 30 * 60000) return skillCache.list
-  const { b, cmds } = await loadBase($, now)
-  const names = new Set((b?.skills?.skillFrontmatter ?? []).map((s) => s.name))
-  // Eingebaute Prüf-Skills, die als Befehl gelistet sind (Planung: /code-review, /security-review)
-  for (const c of cmds) if (c.source === 'builtin' && (c.name === 'code-review' || c.name === 'security-review')) names.add(c.name)
-  const list: Skill[] = []
-  for (const c of cmds) if (names.has(c.name)) list.push({ name: c.name, description: cut(c.description.split('\n')[0] ?? '', 90) })
-  skillCache = { at: now, list: list.slice(0, 60) }
-  return skillCache.list
 }
 
 // ---------- Button unter der Zeile (Nachtrag 0.7.0) ----------
@@ -868,7 +757,14 @@ async function useHint($: EngineInterface, id: string) {
     const now = ses.hints.find((x) => x.id === id)
     if (now) {
       now.ran = true
-      saveSes($, await $.clock.now().catch(() => 0))
+      const at = await $.clock.now().catch(() => 0)
+      // Geklickt heißt angenommen: sonst zählte die nächste Nachricht den Hinweis als ignoriert, und die Art ruhte
+      const o = ses.open
+      if (o && ses.last?.line === h.line) {
+        ses.open = null
+        if (at) bookDay($, at, (d) => countHint(d, o.art, 'angenommen'))
+      }
+      saveSes($, at)
     }
   } finally {
     pressing.delete(id)
@@ -1156,9 +1052,8 @@ function closeOpen($: EngineInterface, now: number, ctx: number) {
 
 // `before`: letzte Nachrichten und Kurzfassung vor dieser Nachricht; nach „Abbrechen“ beim falschen Chat zurück (Review S1)
 // `main`: Hauptmodell aus `$.session.model()` (Ausbau 0.18.0, Befund 1); `brief`: die erste Nachricht kommt aus einem Auftrag eines anderen Chats
-// `grund` (Ausbau 0.19.0): Frage kam aus der Korrektur-Schleife oder dem Zusammenfassungs-Zähler; bei `schleife` bekommt die Übergabe den
-// Abschnitt „Was nicht funktioniert hat“
-type Check = { trigger: Trigger; ctx: number; model: string; main: string; brief: boolean; ttl: 5 | 60; cold: boolean; unknown: boolean; coldFor: number; verdict: Verdict | null; before: { recent: string[]; summary: string }; grund?: 'schleife' | 'verdichtet' }
+// `grund` (Ausbau 0.19.0): Frage kam aus dem Zusammenfassungs-Zähler
+type Check = { trigger: Trigger; ctx: number; model: string; main: string; brief: boolean; ttl: 5 | 60; cold: boolean; unknown: boolean; coldFor: number; verdict: Verdict | null; before: { recent: string[]; summary: string }; grund?: 'verdichtet' }
 
 /** Hauptmodell der Session (types:2889-2891); ohne Antwort das zuletzt gesehene aus `turn.step`. */
 async function mainModel($: EngineInterface): Promise<string> {
@@ -1186,42 +1081,45 @@ async function claimBrief($: EngineInterface, text: string, now: number): Promis
   return false
 }
 
+/** Kam die letzte Nachricht, die eine Runde beginnt, vom Nutzer (`isOwn`)? Für `start`/`anders` der Kaltstarts (Nachtrag 0.33.0 C). */
+let turnOwnStart = false
+
+/** Session, in der der Auftrag schon gesucht wurde: einmal je Session, nicht bei jeder Meldung eines Hintergrund-Tasks (Nachtrag 0.33.0 A). */
+let briefProbe = ''
+
+/** Beleg zur ersten Nachricht eines Chats (`diag:brief`, ohne Text): woher sie kam und ob ein Auftrag verbraucht wurde. */
+type BriefDiag = { at: number; kind: string; own: boolean; running: boolean; hostNote: boolean; matched: boolean; surfaces?: string[] }
+function briefDiag($: EngineInterface, d: BriefDiag) {
+  $.store.set('diag:brief', d).catch(() => {})
+}
+
+/**
+ * Erste Nachricht, die nicht als eigene gilt (Nachtrag 0.33.0 A): Steht ein gemerkter Auftrag wörtlich darin, gilt er als angekommen.
+ * Nur die erste Nachricht ohne Antwort, nie die eines Plugins. `ses` bleibt unberührt: keine Prüfung, kein Wartungs-Hinweis.
+ */
+async function claimForeign($: EngineInterface, text: string, kind: string, f: { running: boolean; hostNote: boolean }) {
+  if (kind === 'plugin') return
+  await bindSession($)
+  // Review 0.33.0 S1: eine leere (nur Vorspann) Nachricht oder ein Fehler von `messages()` verbraucht den einen Versuch nicht
+  if (!sessionId || briefProbe === sessionId || !text.trim()) return
+  const msgs = await $.session.messages()
+  briefProbe = sessionId
+  if (msgs.some((m) => m.role === 'assistant')) return
+  const now = await $.clock.now()
+  const surfaces = [...(await $.session.surfaces())]
+  // Der wörtliche Anfang (200 Zeichen) ist Filter genug, auch falls die App den Auftrag einmal in einen Tag fasst
+  const matched = !tip ? await claimBrief($, text, now) : false
+  briefDiag($, { at: now, kind, own: false, running: f.running, hostNote: f.hostNote, matched, surfaces })
+}
+
 /**
  * Ergebnis des Torwächters: die Prüfung (null = ohne Prüfung durchlassen) und ein Wartungs-Hinweis für genau diese Nachricht.
- * Ausbau 0.19.0: `loop` die Korrektur-Schleife fragt, `compact` die Neuer-Chat-Frage nach der 2./4. Zusammenfassung ist fällig; `mini`
- * die Fakten dieser Nachricht ohne Prüfung, für beide Fragen, wenn kein Auslöser die Prüfung gestartet hat.
+ * Ausbau 0.19.0: `compact` die Neuer-Chat-Frage nach der 2./4. Zusammenfassung ist fällig; `mini` die Fakten dieser Nachricht ohne
+ * Prüfung für diese Frage, wenn kein Auslöser die Prüfung gestartet hat.
  */
 // `kat` (Ausbau 0.25.0): Urteil über die Katalog-Kandidaten, wenn die Prüfung sie mitgenommen hat; fehlt = nicht mitgeprüft
-type Gate = { c: Check | null; w: WHint | null; loop?: boolean; compact?: number; mini?: Check; kat?: CatalogVerdict | null }
+type Gate = { c: Check | null; w: WHint | null; compact?: number; mini?: Check; kat?: CatalogVerdict | null }
 const PASS: Gate = { c: null, w: null }
-
-/** Korrektur-Serie fortschreiben (Verhalten 2): Ende bei einer Nachricht, die keine Korrektur ist, und bei einem neuen Commit. */
-function trackKorrektur($: EngineInterface, text: string, now: number) {
-  const k = isKorrektur(text)
-  // Gegenprobe des Denkanstoßes: War die Nachricht danach wieder eine Korrektur?
-  if (ses.nudged) {
-    ses.nudged = false
-    if (k) bookDay($, now, (d) => (d.schleife.wieder += 1))
-  }
-  if (!k) {
-    ses.korr = 0
-    ses.korrAsked = false
-    return
-  }
-  if (ses.korr > 0 && ses.commits !== ses.korrCommits) {
-    ses.korr = 0
-    ses.korrAsked = false
-  }
-  if (ses.korr === 0) ses.korrCommits = ses.commits
-  ses.korr += 1
-}
-
-/** Serie beenden: `/clear` (neue Session), `/rewind`, `/compact` und jede Compaction (Verhalten 2). */
-function endSeries() {
-  ses.korr = 0
-  ses.korrAsked = false
-  ses.nudged = false
-}
 
 /** Schritt 1 bis 3 der SPEC (Verhalten 3): Filter, Auslöser, Modell-Prüfung. */
 async function gate($: EngineInterface, text: string, kind: string, running: boolean, signal: AbortSignal, cands: readonly CatalogEntry[] = []): Promise<Gate> {
@@ -1230,11 +1128,16 @@ async function gate($: EngineInterface, text: string, kind: string, running: boo
   // Ausbau 0.24.0: Die Desktop-App setzt einen `<system-reminder>`-Block vor getippte Prompts (Probe P1, z. B. „Linked sessions now“);
   // bisher fiel die Prüfung dann ganz weg. Erst den Vorspann entfernen, dann wie bisher
   text = stripLeadReminders(text)
-  if (settings.level === 'off' || running || text.trim().startsWith('/')) return PASS
+  if (settings.level === 'off' || text.trim().startsWith('/')) return PASS
   // Vom Host eingefügte Nachrichten wie ein reiner `<system-reminder>` (Desktop, Worktree-Chat) sind nicht vom Nutzer: keine Prüfung, und
   // sie verbrauchen nicht die Wartungs-Prüfung des Chats (Desktop-Test 2026-10-06). Seit 0.24.0 auch Tags mit Attributen und `[… notice]`
-  if (!text.trim() || isHostNote(text)) return PASS
-  if (!(await isOwn($, kind))) return PASS
+  const hostNote = !text.trim() || isHostNote(text)
+  if (running || hostNote || !(await isOwn($, kind))) {
+    // Nachtrag 0.33.0 A: Die erste Nachricht eines per `start_session` gestarteten Chats gilt nicht als eigene (der Desktop hängt sich
+    // erst danach an, `surfaces()` ohne `desktop`). Der Auftrag wird trotzdem verbraucht; geprüft und gezeigt wird weiter nichts
+    await claimForeign($, text, kind, { running, hostNote }).catch(() => {})
+    return PASS
+  }
   await bindSession($)
   const now = await $.clock.now()
   const usage = await $.session.usage()
@@ -1255,10 +1158,12 @@ async function gate($: EngineInterface, text: string, kind: string, running: boo
     if (!first) recent = lastOwn(msgs)
   }
   ses.own += 1
-  // Korrektur-Schleife (Ausbau 0.19.0): nur Regeln (Probe P3, Entscheidung Fynn); die erste Nachricht eines Chats korrigiert nichts
-  if (!first) trackKorrektur($, text, now)
   // Auftrag eines Eltern-Chats (Verhalten 4): Entscheidung ist gefallen, keine Rückfrage; Fehler: wie ohne Eintrag
   const brief = first ? await claimBrief($, text, now).catch(() => false) : false
+  if (first) {
+    briefProbe = sessionId
+    briefDiag($, { at: now, kind, own: true, running: false, hostNote: false, matched: brief })
+  }
   const before = { recent, summary: ses.summary }
   ses.recent = [...recent, cut(text, 400)].slice(-3)
   // Einmal pro Session, parallel zur Modell-Prüfung; ein Fehler kostet nur den Hinweis, nie die Nachricht (fail-open)
@@ -1280,15 +1185,12 @@ async function gate($: EngineInterface, text: string, kind: string, running: boo
     wp = maintenance($, now).catch(() => null)
   }
   const trigger = triggerOf({ first, ctx, cold: st.kind === 'cold', unknown: st.kind === 'unknown', settings })
-  // Ausbau 0.19.0, E7: Korrektur-Schleife und Zusammenfassungs-Zähler nur auf Guide. Die Schleife höchstens einmal je Serie, mit Ruhe
-  // nach dreimal „Unverändert senden“; die Zusammenfassungs-Frage bei der nächsten eigenen Nachricht ab 4 Wörtern
-  const guide = settings.level === 'guide'
-  const loop = guide && settings.loop.on && now >= settings.loop.restUntil && ses.korr >= LOOP_AT && !ses.korrAsked
-  const compact = guide && !first && ses.compactMark > 0 && text.trim().split(/\s+/).length >= 4 ? ses.compactMark : 0
+  // Ausbau 0.19.0, E7: Zusammenfassungs-Zähler nur auf Guide, bei der nächsten eigenen Nachricht ab 4 Wörtern
+  const compact = settings.level === 'guide' && !first && ses.compactMark > 0 && text.trim().split(/\s+/).length >= 4 ? ses.compactMark : 0
   const mini: Check = { trigger: trigger ?? 'b', ctx, model: mem.model, main: mem.model, brief, ttl, cold: st.kind === 'cold', unknown: st.kind === 'unknown', coldFor: -st.left, verdict: null, before }
   if (!trigger) {
     saveSes($, now)
-    return { c: null, w: await wp, loop, compact, mini }
+    return { c: null, w: await wp, compact, mini }
   }
   const main = trigger === 'a' ? await mainModel($) : mem.model
   const base = { trigger, ctx, model: mem.model || main, main, brief, ttl, cold: st.kind === 'cold', unknown: st.kind === 'unknown', coldFor: -st.left, before }
@@ -1297,7 +1199,6 @@ async function gate($: EngineInterface, text: string, kind: string, running: boo
     saveSes($, now)
     return { c: { ...base, verdict: null }, w: null }
   }
-  const skills = settings.skills ? await loadSkills($, now) : null
   // Ende der letzten Antwort: Ohne sie hielt die Prüfung Antworten auf Rückfragen („ja, B“) für unklar (0.10.4). Fehler: ohne (fail-open)
   const reply = await $.session.messages().then((m) => lastReply(m, text), () => '')
   const c = ses.commit
@@ -1311,11 +1212,10 @@ async function gate($: EngineInterface, text: string, kind: string, running: boo
   }, reply)
   // Bricht der Nutzer ab, endet auch die Prüfung (types:2500-2501)
   buddy($, 'check')
-  const names = (skills ?? []).map((s) => s.name)
   const t0 = await $.clock.now()
   // Feld `aufwand` nur bei der ersten Nachricht (Verhalten 2)
   // Skill-Katalog (Ausbau 0.25.0, Verhalten 2): Kandidaten des Vorfilters in diesem Aufruf statt eines zweiten; Antwort im Feld `katalog`
-  const system = checkSystem(skills, trigger === 'a') + (cands.length ? `\n\n${checkCatalogSystem()}` : '')
+  const system = checkSystem(trigger === 'a') + (cands.length ? `\n\n${checkCatalogSystem()}` : '')
   const r = await $.model.complete({ ...CHECK, system, prompt: cands.length ? `${prompt}\n\n${checkCatalogPrompt(cands)}` : prompt }, { signal })
   const done = await $.clock.now()
   // `usage` kommt auf jedem Arm, auch bei Abbruch (types:6131): immer buchen
@@ -1326,12 +1226,12 @@ async function gate($: EngineInterface, text: string, kind: string, running: boo
     d.warteMs += done - t0
     bookModel(d, CHECK.model, 'pruefung', usd, done - t0, r.usage as CompleteUsage)
   })
-  let verdict = r.isAnswered ? parseVerdict(r.text, trigger, names, text) : null
+  let verdict = r.isAnswered ? parseVerdict(r.text, trigger, text) : null
   if (verdict?.kurzfassung) ses.summary = verdict.kurzfassung
   if (verdict && verdict.urteil !== 'durch' && isSuppressed(ses.ignored, verdict.art, ctx, ses.commits)) verdict = { ...verdict, urteil: 'durch' }
   saveSes($, now)
   const kat = cands.length ? (r.isAnswered ? catalogFromCheck(r.text, cands.map((x) => x.id)) : null) : undefined
-  return { c: { ...base, verdict }, w: await wp, loop, compact, mini, ...(kat !== undefined ? { kat } : {}) }
+  return { c: { ...base, verdict }, w: await wp, compact, mini, ...(kat !== undefined ? { kat } : {}) }
 }
 
 /** Die nicht gesendete Nachricht aus dem Prüfkontext nehmen: Sonst sähe die nächste Prüfung das fremde Gebiet als Teil des Chats. */
@@ -1496,7 +1396,7 @@ function within($: EngineInterface, run: Promise<ForkResult>, ms: number): Promi
  * Übergabe schreiben: Fork, wenn gewählt, sonst oder bei einem Fehlschlag Text (SPEC 0.22.0, „Rückfall“). Bucht Kosten unter der Rolle
  * `uebergabe` und den Weg. `message`: die zurückgehaltene Nachricht einer Rückfrage, leer bei `/handoff`.
  */
-async function makeHandoff($: EngineInterface, o: { message: string; failed: boolean; force?: HandoffHow }): Promise<Made> {
+async function makeHandoff($: EngineInterface, o: { message: string; force?: HandoffHow }): Promise<Made> {
   const msgs = await $.session.messages()
   // Anfang und Ende des Verlaufs (Nachtrag 0.12.0, H3); seine Länge bestimmt die Kosten des Text-Wegs
   const parts = historyParts(msgs, 100000)
@@ -1515,9 +1415,9 @@ async function makeHandoff($: EngineInterface, o: { message: string; failed: boo
   return textHandoff($, o, parts, m, root, commit)
 }
 
-async function forkHandoff($: EngineInterface, o: { message: string; failed: boolean }, m: Picked, root: string, commit: string): Promise<Made | null> {
+async function forkHandoff($: EngineInterface, o: { message: string }, m: Picked, root: string, commit: string): Promise<Made | null> {
   const start = await $.clock.now()
-  const run = $.model.fork({ prompt: forkPrompt(root, o.message, o.failed) })
+  const run = $.model.fork({ prompt: forkPrompt(root, o.message) })
   const r = await within($, run, FORK_TIMEOUT_MS)
   // Zeit überschritten: Rückfall auf Text. Der Fork lässt sich nicht abbrechen (kein `signal`, types@2.1.319:6643-6695) und kostet
   // weiter: kommt er doch noch, wird er gebucht, aber nicht verwendet (Review 0.22.0 K1)
@@ -1534,7 +1434,7 @@ async function forkHandoff($: EngineInterface, o: { message: string; failed: boo
 
 /** Kosten und Weg eines Forks buchen, die Cache-Messung lernt daraus; `undefined` ohne Anfrage (`nothing-to-fork`). */
 function bookFork($: EngineInterface, r: ForkResult, m: Picked, start: number, end: number): CompleteUsage | undefined {
-  // Keine Anfrage gelaufen: nichts zu buchen (wie „Gut zu wissen“, Bau 0.13.0)
+  // Keine Anfrage gelaufen: nichts zu buchen
   if (!r.isAnswered && r.reason === 'nothing-to-fork') return undefined
   const usage = 'usage' in r ? (r.usage as CompleteUsage | undefined) : undefined
   // Gemessen statt geschätzt: die echten Kosten auf dem Hauptmodell
@@ -1556,11 +1456,10 @@ function bookFork($: EngineInterface, r: ForkResult, m: Picked, start: number, e
   return usage ?? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 }
 
-async function textHandoff($: EngineInterface, o: { message: string; failed: boolean }, parts: { start: string; tail: string }, m: Picked, root: string, commit: string): Promise<Made> {
+async function textHandoff($: EngineInterface, o: { message: string }, parts: { start: string; tail: string }, m: Picked, root: string, commit: string): Promise<Made> {
   const start = await $.clock.now()
   const prompt = handoffPrompt(ses.summary, parts.start, parts.tail, o.message, { root, commit, model: m.model ? modelLabel(m.model) : '' })
-  // Aus der Korrektur-Schleife: „Verworfen“ wird Pflicht (Ausbau 0.19.0, Verhalten 2; 0.22.0)
-  const r = await $.model.complete({ ...HANDOFF, system: handoffSystem(o.failed, 'text', !!o.message.trim()), prompt })
+  const r = await $.model.complete({ ...HANDOFF, system: handoffSystem('text', !!o.message.trim()), prompt })
   const end = await $.clock.now()
   const usd = completeCost(r.usage as CompleteUsage, HANDOFF.model)
   bookDay($, start, (d) => {
@@ -1590,7 +1489,7 @@ async function saveHandoff($: EngineInterface, rec: HandoffRec) {
 async function writeHandoff($: EngineInterface, text: string, c: Check) {
   const oldSession = sessionId
   const start = await $.clock.now()
-  const made = await makeHandoff($, { message: text, failed: c.grund === 'schleife' })
+  const made = await makeHandoff($, { message: text })
   if ('error' in made) {
     // Nie stillschweigend kalt senden: erneut fragen (SPEC Fehlerverhalten)
     const why = made.error
@@ -1645,7 +1544,7 @@ async function freshChat($: EngineInterface, text: string, c: Check, handoff: st
   }
 }
 
-// ---------- /handoff, Skill, Vorschlag (Ausbau 0.22.0) ----------
+// ---------- /handoff und Skill (Ausbau 0.22.0) ----------
 
 /** `running`: eine Übergabe läuft; `queued`: kommt nach dem laufenden Turn; `skill`: der Skill lief in diesem Turn. */
 const HO: { running: boolean; queued: { force?: HandoffHow } | null; skill: boolean } = { running: false, queued: null, skill: false }
@@ -1699,7 +1598,7 @@ async function cmdHandoff($: EngineInterface, force?: HandoffHow) {
     await bindSession($)
     const oldSession = sessionId
     const start = await $.clock.now()
-    const made = await makeHandoff($, { message: '', failed: false, ...(force ? { force } : {}) })
+    const made = await makeHandoff($, { message: '', ...(force ? { force } : {}) })
     hideBusy($)
     if ('error' in made) {
       $.ui.toast(t().ho.failed(made.error), { timeoutMs: 15000 })
@@ -1760,70 +1659,6 @@ function isOwnSkill(e: { skill: string; pluginName?: string }): boolean {
   return e.skill === 'write-handoff' && (!e.pluginName || /^sidekick(@|$)/.test(e.pluginName))
 }
 
-// Vorschlag kurz vor Ablauf (E3, Verhalten 3): eine Zeile im Band. `shownFor`: `lastActivity`, für die er kam (einmal je Fenster).
-type Sug = { until: number; ctx: string; now: string; later: string; keepwarm: boolean }
-let sug: Sug | null = null
-let sugFor = 0
-let sugPressing = false
-
-/** Im Minutentakt: zeigen, wenn alle Bedingungen gelten; ausblenden, wenn der Cache kalt wurde. Zeichnet nur beim Wechsel neu. */
-async function checkSuggest($: EngineInterface) {
-  await bindSession($)
-  const now = await $.clock.now()
-  const ttl = ttlOf(mem, settings.ttl)
-  const st = cacheState(mem.lastActivity, ttl, now)
-  if (sug) {
-    if (st.kind !== 'cooling' || mem.lastActivity !== sugFor) hideSuggest($, 'ignoriert', now)
-    return
-  }
-  const surfaces = await $.session.surfaces()
-  const idle = !turnRunning && busy === null && buddyKind !== 'stop' && !HO.running
-  if (!suggestDue({ level: settings.level, interactive: surfaces.some((s) => s === 'terminal' || s === 'desktop'), idle, ctx: mem.ctx, big: settings.big, state: st.kind, lastActivity: mem.lastActivity, shownFor: sugFor })) return
-  const model = mem.model
-  // /keepwarm von limit-bars nur, wenn die Befehlsliste es zeigt (über den Zwischenspeicher der Prüfung, höchstens 30 min alt)
-  const keepwarm = (await loadBase($, now).catch(() => null))?.cmds.some((c) => c.name === 'keepwarm' && c.source === 'plugin') ?? false
-  sugFor = mem.lastActivity
-  sug = { until: mem.lastActivity + ttl * 60000, ctx: tokensText(mem.ctx), now: usdText(forkCost(mem.ctx, model, ttl, true)), later: usdText(rewriteCost(mem.ctx, model, ttl)), keepwarm }
-  bookDay($, now, (d) => (d.vorschlag.gezeigt += 1))
-  $.ui.invalidate('ui.render')
-}
-
-function hideSuggest($: EngineInterface, why: 'geklickt' | 'ignoriert' | null, now: number) {
-  if (!sug) return
-  sug = null
-  if (why) bookDay($, now, (d) => (d.vorschlag[why] += 1))
-  $.ui.invalidate('ui.render')
-}
-
-async function pressSuggest($: EngineInterface, a: 'handoff' | 'keepwarm' | 'later') {
-  if (sugPressing) return
-  sugPressing = true
-  try {
-    const now = await $.clock.now()
-    hideSuggest($, a === 'handoff' ? 'geklickt' : a === 'later' ? 'ignoriert' : null, now)
-    // Aus einem Knopf, nicht aus einem command.run-Hook: direkt erlaubt (wie die Knöpfe seit 0.8.1)
-    if (a !== 'later') await $.command.run({ command: a })
-  } catch (err) {
-    $.ui.toast(t().runFailed(`/${a}`, msg(err)), { timeoutMs: 10000 })
-  } finally {
-    sugPressing = false
-  }
-}
-
-/** Die Zeile im Band: Text und Knöpfe /handoff, /keepwarm (nur wenn vorhanden), Später, alle mit festem `key`. */
-function suggestView(s: Sug, cols: number, surface: string, button: NoteButton, press: (a: 'handoff' | 'keepwarm' | 'later') => void): RenderElement {
-  const x = t().ho
-  const line = `${x.sugLine(hhmm(s.until), s.ctx, s.now, s.later)}${s.keepwarm ? ` ${x.sugKeep}` : ''}`
-  const kids: RenderNode[] = [button({ key: 'sidekick-sug-handoff', label: '/handoff', plain: true, onPress: () => press('handoff') })]
-  if (s.keepwarm) kids.push(button({ key: 'sidekick-sug-keepwarm', label: '/keepwarm', plain: true, onPress: () => press('keepwarm') }))
-  kids.push(button({ key: 'sidekick-sug-later', label: x.sugLater, plain: true, onPress: () => press('later') }))
-  const frame = { key: 'sidekick-sug', flexDirection: 'column', width: Math.max(20, cols), ...(surface === 'desktop' ? {} : { marginBottom: 1 }) }
-  return el('Box', frame, [
-    el('Text', {}, [el('Text', { color: ACCENT }, ['✦ ']), el('Text', {}, [line])]),
-    el('Box', { key: 'sidekick-sug-buttons', flexDirection: 'row', flexWrap: 'wrap', columnGap: 3 }, kids),
-  ])
-}
-
 // ---------- Modell-Tipp (Ausbau 0.18.0) ----------
 
 const DAY_MS = 24 * 60 * 60000
@@ -1868,80 +1703,6 @@ async function updateTips($: EngineInterface, fn: (t: Tips) => Tips) {
   } catch {
     // Beiwerk
   }
-}
-
-/** Wie `updateTips`, nur die Zähler von `loop` (Korrektur-Schleife, Ausbau 0.19.0). */
-async function updateLoop($: EngineInterface, fn: (l: Loop) => Loop) {
-  try {
-    const before = await loadSettings($)
-    const next = fn(before.loop)
-    await updateRuntime($, (r) => ({ ...r, loop: { declined: next.declined, restUntil: next.restUntil } }))
-  } catch {
-    // Beiwerk
-  }
-}
-
-/**
- * Frage der Korrektur-Schleife (Ausbau 0.19.0, Verhalten 2) vor dem Senden. Gibt zurück, was mit der Nachricht geschieht: `send`
- * unverändert, `nudge` mit Denkanstoß als `context`, `new` neuer Chat mit Übergabe (der Aufrufer startet ihn). Geschlossen: `send`.
- */
-async function askLoop($: EngineInterface, c: Check, resendable: boolean, base: number, now: number, loopRun: { c: CatalogEntry; cmd: string } | null = null): Promise<LoopChoice> {
-  const skill = loopRun?.c ?? null
-  const x = t()
-  ses.korrAsked = true
-  // Ausbau 0.28.0 (E4): mit Skill gilt der Eintrag danach in diesem Chat als angeboten, egal wie die Antwort ausfällt. Die Frage zählt
-  // als Katalog-Rückfrage: Bilanz „angeboten“ (sonst fehlt die Zeile in /savings detail, Review S2) und Abstand `CATALOG_GAP` (Review K2)
-  if (skill) {
-    ses.catOffered = [...ses.catOffered, skill.id]
-    ses.catAsk = ses.own
-    bookDay($, now, (d) => countCatalog(d, 'angeboten'))
-  }
-  saveSes($, now)
-  const big = c.ctx >= settings.threshold || c.cold
-  const list = loopChoices({ big, resendable })
-  const nudgeLbl = skill ? x.cat.optWith(skill.name) : x.loopNudge
-  const lbl = (ch: LoopChoice) => (ch === 'new' ? x.newChat : ch === 'nudge' ? nudgeLbl : x.loopSend)
-  const options = list.map((ch, i) => lbl(ch) + (i === 0 ? x.recommended : ''))
-  const parts = [x.loopQuestion]
-  // Im großen Chat mit Kosten wie bei der Neuer-Chat-Frage
-  if (big && resendable) parts.push(x.optNew(x.newChat, usdText(handoffEstimate(c.ctx * 4, base, c.model, c.ttl))))
-  // Mit Skill (0.28.0 E4): seit 0.31.0 startet das installierte Original, statt Kontextkosten steht sein Befehl da
-  if (loopRun) parts.push(x.cat.loopRun(loopRun.c.name, loopRun.cmd))
-  // /rewind öffnet eine Auswahl und hat keinen Knopf (logic.ts NO_BUTTON): nur als Hinweis
-  parts.push(x.loopRewind, x.howNext)
-  bookDay($, now, (d) => countHint(d, 'schleife', 'gezeigt'))
-  buddy($, 'stop')
-  let answer = ''
-  try {
-    answer = await $.ui.ask(parts.join('\n\n'), { options, header: HEADER })
-  } catch {
-    buddy($, null)
-    bookDay($, now, (d) => countHint(d, 'schleife', 'abgebrochen'))
-    return 'send'
-  }
-  buddy($, null)
-  const plain = answer.endsWith(x.recommended) ? answer.slice(0, -x.recommended.length) : answer
-  // Frei getippter Text (Feld „Other“): unverändert senden, ignoriert, aber nicht als „Unverändert senden“ gezählt (wie 0.18.0 K5)
-  const ch = list.find((y) => lbl(y) === plain) ?? null
-  if (ch === 'new' || ch === 'nudge') {
-    bookDay($, now, (d) => {
-      countHint(d, 'schleife', 'angenommen')
-      if (ch === 'nudge') d.schleife.denkanstoss += 1
-    })
-    await updateLoop($, (l) => ({ ...l, declined: 0 }))
-    return ch
-  }
-  bookDay($, now, (d) => countHint(d, 'schleife', 'ignoriert'))
-  if (ch !== 'send') return 'send'
-  // Dreimal hintereinander „Unverändert senden“: 7 Tage Ruhe, ein Toast sagt es einmal (Nicht nerven)
-  let rest = false
-  await updateLoop($, (l) => {
-    const declined = l.declined + 1
-    rest = declined >= 3
-    return { ...l, declined: rest ? 0 : declined, restUntil: rest ? now + 7 * DAY_MS : l.restUntil }
-  })
-  if (rest) $.ui.toast(x.loopRests, { timeoutMs: 10000 })
-  return 'send'
 }
 
 /**
@@ -2277,137 +2038,11 @@ async function tipsCommand($: EngineInterface, rest: string): Promise<string> {
   return out.join('\n')
 }
 
-/** `/sidekick loop [status|on|off]` (Ausbau 0.19.0): Rückmeldung wie bei `tips` (0.18.1), Stand und Serie dieses Chats. */
-async function loopCommand($: EngineInterface, rest: string): Promise<string> {
-  await loadSettings($)
-  const x = t()
-  const now = await $.clock.now()
-  const r = applyLoop(settings.loop, rest, now)
-  if (!r) return x.loopUnknown(rest.trim())
-  await bindSession($)
-  let said = r.form === 'on' || r.form === 'off' ? (r.changed ? x.loopNow(r.form === 'on') : x.loopAlready(r.form === 'on')) : ''
-  if (r.changed) {
-    // Schalter nach userConfig, Zähler und Ruhe (`loop on` beendet sie) nach `runtime`
-    const before = settings
-    if (r.loop.declined !== before.loop.declined || r.loop.restUntil !== before.loop.restUntil) {
-      await updateRuntime($, (y) => ({ ...y, loop: { declined: r.loop.declined, restUntil: r.loop.restUntil } }))
-    }
-    const patch = cfgPatch(before, { ...before, loop: r.loop })
-    if (Object.keys(patch).length) {
-      const w = await writeCfg($, patch)
-      if (!w.ok) return writeNote(w, lang())
-      said = [said, writeNote(w, lang())].filter(Boolean).join('\n')
-    }
-  }
-  const l = settings.loop
-  const out = [...(said ? [said, ''] : []), x.loopTitle, '', x.loopState(l.on, now < l.restUntil ? x.tipsResting(shortDate(l.restUntil)) : ''), '', x.loopSeries(ses.korr)]
-  if (settings.level !== 'guide') out.push('', x.loopLevel(x.level[settings.level]))
-  return out.join('\n')
-}
-
 const shortDay = (ms: number) => shortDate(ms)
 
-// ---------- Gut zu wissen (SPEC Nachtrag 0.13.0) ----------
-
-let noteRunning = false // eine Prüfung zur Zeit
-let noteTurn = '' // Runde, in der zuletzt ein Hinweis erschien: höchstens einer je Runde
-let curTurn = '' // laufende Runde; ein Ergebnis aus einer älteren ist veraltet
-let notePressing = false // ein Knopf zur Zeit
-
-type StepFacts = { index: number; turnId: string; model: string }
-
 /**
- * Aus `turn.step` der Hauptschleife, ohne zu warten: an Schritt 6, 12, 18 … einmal `$.model.fork` (den ganzen Verlauf, aus dem Cache,
- * types:2551-2569). Der Schritt geht sofort weiter; ein Hinweis erscheint über dem Prompt. Fehler und Abbruch: nichts zeigen, nur zählen.
- */
-function maybeNote($: EngineInterface, e: StepFacts) {
-  curTurn = e.turnId
-  const go = shouldCheck({
-    on: settings.notes,
-    off: settings.level === 'off',
-    index: e.index,
-    hasNote: !!ses.note,
-    shownThisTurn: noteTurn === e.turnId,
-    running: noteRunning,
-    busy: busy !== null,
-  })
-  if (!go) return
-  noteRunning = true
-  runNote($, e)
-    .catch(() => {})
-    .finally(() => {
-      noteRunning = false
-    })
-}
-
-async function runNote($: EngineInterface, e: StepFacts) {
-  await bindSession($)
-  const sid = sessionId
-  if (ses.note || noteTurn === e.turnId) return
-  // Nur, wo jemand das Band sieht: AbovePrompt gibt es im Terminal und im Desktop (types:9922); in `-p` ist die Liste leer
-  const surfaces = await $.session.surfaces()
-  if (!surfaces.some((s) => s === 'terminal' || s === 'desktop')) return
-  // Zurückhaltung nach ignorierten Hinweisen (Verhalten 7)
-  const skip = nonNeg(await $.store.get('notes:skip'))
-  if (skip > 0) {
-    await $.store.set('notes:skip', skip - 1)
-    return
-  }
-  const seen = cleanTopics(await $.store.get('notes:seen'))
-  const known = cleanTopics(await $.store.get('notes:known'))
-  const t0 = await $.clock.now()
-  const r = await $.model.fork({ prompt: notesPrompt(seen, known, lang()) })
-  // Vor der ersten Antwort und nach /clear gibt es nichts zu forken; dann lief keine Anfrage (types:6184-6197)
-  if (!r.isAnswered && r.reason === 'nothing-to-fork') return
-  const ms = (await $.clock.now()) - t0
-  const usage = 'usage' in r ? (r.usage as CompleteUsage) : undefined
-  const p = r.isAnswered ? parseNote(r.text, seen, known, ses.worse) : null
-  // Veraltet: inzwischen /clear, eine neue Runde (der Nutzer hat weitergeschrieben) oder schon ein Hinweis
-  await bindSession($)
-  const stale = sessionId !== sid || curTurn !== e.turnId || !!ses.note
-  const field: NoteField = !p ? 'fehler' : p.kind === 'none' ? 'keins' : p.kind === 'bad' ? (p.why === 'json' ? 'fehler' : 'verworfen') : stale ? 'verworfen' : 'gezeigt'
-  bookDay($, t0, (d) => {
-    // Auf dem Hauptmodell der Runde; eigene Rechnung, nicht in `kosten` (Nachtrag 0.13.0, Kosten)
-    if (usage) bookNote(d, e.model, completeCost(usage, e.model), ms)
-    countNote(d, field)
-    // Teil C: ein bekanntes Thema kam wieder, weil es schlimmer geworden ist
-    if (field === 'gezeigt' && p?.kind === 'note' && p.schlimmer) countNote(d, 'schlimmer')
-  })
-  if (!p || p.kind !== 'note' || stale) return
-  const now = await $.clock.now()
-  // Teil C: „schlimmer geworden“ höchstens einmal je Thema und Chat; die Erklärung beginnt mit dem `schlimmer`-Satz
-  const worse = !!p.schlimmer
-  if (worse) ses.worse = [...ses.worse.filter((x) => x !== normTopic(p.thema)), normTopic(p.thema)].slice(-NOTES_KEEP)
-  const text = worse ? [p.schlimmer, p.text].filter(Boolean).join(' ') : p.text
-  ses.note = { thema: p.thema, art: p.art, titel: p.titel, text, shownAt: now, turnId: e.turnId, survived: 0, ...(worse ? { worse: true as const } : {}) }
-  noteTurn = e.turnId
-  saveSes($, now)
-  // Frisch gelesen: eine andere Session kann inzwischen geschrieben haben
-  await $.store.set('notes:seen', addTopic(cleanTopics(await $.store.get('notes:seen')), p.thema))
-  $.ui.invalidate('ui.render')
-}
-
-/** Eine eigene Nachricht (kein Befehl): Ein nicht erklärter Hinweis verschwindet mit der zweiten als „ignoriert“ (Verhalten 7). */
-async function noteAfterOwn($: EngineInterface, text: string, kind: string) {
-  if (text.trim().startsWith('/') || isHostNote(text)) return
-  await bindSession($)
-  if (!ses.note || !(await isOwn($, kind))) return
-  const r = afterOwnMessage(ses.note)
-  if (r.note === ses.note) return
-  const now = await $.clock.now()
-  ses.note = r.note
-  saveSes($, now)
-  if (!r.ignored) return
-  const n = nonNeg(await $.store.get('notes:ignored')) + 1
-  await $.store.set('notes:ignored', n)
-  await $.store.set('notes:skip', skipAfter(n))
-  bookDay($, now, (d) => countNote(d, 'ignoriert'))
-  $.ui.invalidate('ui.render')
-}
-
-/**
- * Wert der `theme`-Zeile aus `/config` (types@2.1.325:3355), für den Hintergrund der Erklär-Box im Terminal (Nachtrag 0.29.1). Gelesen
- * beim Zeichnen einer aufgeklappten Erklärung, so gilt ein Themenwechsel beim nächsten Zeichnen. Fehler: `undefined` (nur Rahmen).
+ * Wert der `theme`-Zeile aus `/config` (types@2.1.325:3355), für den Hintergrund der Entwurf-Box im sidekick-Chat (Nachtrag 0.29.1).
+ * Gelesen beim Zeichnen, so gilt ein Themenwechsel beim nächsten Zeichnen. Fehler: `undefined` (nur Rahmen).
  */
 async function termTheme($: EngineInterface): Promise<unknown> {
   try {
@@ -2415,155 +2050,6 @@ async function termTheme($: EngineInterface): Promise<unknown> {
   } catch {
     return undefined
   }
-}
-
-type NoteAction = 'claude' | 'explain' | 'ignore'
-/** Aufgeklappte Hinweise (Teil C, `shownAt`), nur im Speicher; `noteExplained`: schon als „erklärt“ gezählt (je Hinweis einmal). */
-const noteOpen = new Set<number>()
-const noteExplained = new Set<number>()
-
-/**
- * „An Claude geben“ während eines Zugs (Ausbau 0.27.1, E1): höchstens einer offen. Der nächste `tool.call` des Hauptagenten, dessen
- * Ergebnis kein `deny` ist, bekommt `text` als `context` (types@2.1.325:14699-14707). Endet der Zug ohne Werkzeug, geht `idle` per
- * `$.prompt.submit`. Nur im Speicher: Sessionwechsel (`/clear`, `/resume`, `/branch`), `session.start` und ein Abbruch verwerfen ihn.
- */
-type Pass = { sid: string; turnId: string; text: string; idle: string; at: number }
-let pass: Pass | null = null
-
-/**
- * Den Hinweis als Nachricht an Claude senden, ohne zu warten: Der Aufruf löst sich erst, wenn die neue Runde beginnt (docs/raw/en/api.md:138),
- * der Knopf soll sofort fertig sein (Review 0.13.0 S1). Als Nachricht von sidekick, nicht `asUser` (Review 0.13.0 S2). Fehler als Toast.
- */
-function sendNote($: EngineInterface, text: string) {
-  void $.prompt.submit({ text }).catch((err) => $.ui.toast(t().noteAskFailed(msg(err)), { timeoutMs: 15000 }))
-}
-
-/** „An Claude geben“: im Zug als `pass` merken, sonst sofort senden. `false`: nichts geschehen, der Hinweis bleibt. */
-function passNote($: EngineInterface, n: Note, now: number): boolean {
-  const x = t()
-  if (pass) {
-    $.ui.toast(x.notePassAlready, { timeoutMs: 8000 })
-    return false
-  }
-  const achtung = n.art === 'achtung'
-  const idle = x.notePassText(n.titel, n.thema, n.text, false, achtung)
-  if (turnRunning && curTurn) {
-    pass = { sid: sessionId, turnId: curTurn, text: x.notePassText(n.titel, n.thema, n.text, true, achtung), idle, at: now }
-    $.ui.toast(x.notePassed, { timeoutMs: 5000 })
-  } else sendNote($, idle)
-  return true
-}
-
-/**
- * Am Ergebnis eines Werkzeugs: ein offenes `pass` als `context` anhängen, nur beim Hauptagenten (`agentId` fehlt) und nicht an einem `deny`.
- * Sonst `r` selbst zurück (dasselbe Objekt: Core übernimmt dann seine Nachrichten unverändert, types@2.1.325 `ref`). Von fremden Werkzeugen
- * liest sidekick nur `agentId` und `deny`, nie Eingabe oder Ergebnis (SPEC „Ausbau 0.27.1“, Rechte).
- * Grenze (Review 0.27.1 K3): Ruft ein anderer Mod `$.tool.call` aus der Hauptschleife, läuft diese Kette ohne `agentId` mit und verbraucht
- * `pass`; Core reicht den `context` eines Plugin-Aufrufs aber nicht an Claude (types@2.1.325:14704). Heute ruft kein fynn-mod `$.tool.call`.
- */
-function withPass<R extends { deny?: unknown; context?: readonly string[] }>(agentId: unknown, r: R): R {
-  if (!pass || agentId || typeof r.deny === 'string' || pass.sid !== sessionId) return r
-  const text = pass.text
-  pass = null
-  return { ...r, context: [...(r.context ?? []), text] }
-}
-
-/**
- * Zugende des Hauptagenten: ein Abbruch verwirft `pass` still; sonst geht es als Nachricht raus, sobald die Sitzung frei ist. Nicht im Hook
- * selbst: Die Runde endet gerade, `$.prompt.submit` griffe dort nicht (wie `/handoff`, limit-bars 0.14 captureHandoff); 300 ms später.
- */
-function passAtEnd($: EngineInterface, turnId: string, aborted: boolean) {
-  const p = pass
-  if (!p) return
-  pass = null
-  if (aborted || p.turnId !== turnId || p.sid !== sessionId) return
-  // Ein /clear in diesen 300 ms: nicht in den neuen Chat senden (Review 0.27.1 K1)
-  later($, 300, () => {
-    if (p.sid === sessionId) sendNote($, p.idle)
-  })
-}
-
-/**
- * Ein Knopf am Hinweis. `shownAt` bindet den Druck an den Hinweis, der gezeichnet war. „Erklären“ (Teil C) klappt nur auf oder zu, ohne
- * Modellaufruf, und zählt je Hinweis einmal als `erklaert`; die anderen beiden beenden den Hinweis und die Zurückhaltung.
- */
-async function pressNote($: EngineInterface, shownAt: number, action: NoteAction) {
-  if (notePressing) return
-  notePressing = true
-  try {
-    await bindSession($)
-    const n = ses.note
-    if (!n || n.shownAt !== shownAt) return
-    const now = await $.clock.now()
-    if (action === 'explain') {
-      if (noteOpen.has(shownAt)) noteOpen.delete(shownAt)
-      else noteOpen.add(shownAt)
-      if (!noteExplained.has(shownAt)) {
-        noteExplained.add(shownAt)
-        bookDay($, now, (d) => countNote(d, 'erklaert'))
-      }
-      return
-    }
-    if (action === 'claude' && !passNote($, n, now)) return
-    ses.note = null
-    noteOpen.delete(shownAt)
-    saveSes($, now)
-    // „Ignorieren“ (Teil C, bis 0.28.1 „Weiß ich schon“): das Thema nie wieder anbieten, außer es wird deutlich schlimmer (parseNote)
-    if (action === 'ignore') await $.store.set('notes:known', addTopic(cleanTopics(await $.store.get('notes:known')), n.thema))
-    const field: NoteField = action === 'claude' ? 'weiter' : 'niewieder'
-    bookDay($, now, (d) => countNote(d, field))
-    await $.store.set('notes:ignored', 0)
-    await $.store.set('notes:skip', 0)
-  } catch {
-    // Beiwerk: ein gescheiterter Druck ändert nichts
-  } finally {
-    notePressing = false
-    $.ui.invalidate('ui.render')
-  }
-}
-
-type NoteButton = (p: { key: string; label: string; hotkey?: string; plain?: true; onPress: () => void }) => RenderNode
-
-/**
- * Der Hinweis über dem Prompt (Ausbau 0.27.1, E2): `✦ Achtung · <thema>` mit 1 An Claude geben, 2 Erklären, 0 Ignorieren (Teil C,
- * 0.29.0; bis 0.28.1 „Weiß ich schon“). Seit 0.32.0 (Nachtrag 0.31.3) der Kopf allein, darunter die Knopfzeile; `chat` (nur Desktop)
- * steht rechts in ihr. `flexWrap`: Ist die Knopfzeile zu schmal, brechen die Knöpfe um. Keine Leerzeile darunter.
- * `digits`: Ziffern als hotkey; nicht, solange quick-replies 1 … n belegt (types:9073). `open`: unter der Zeile die Erklärung
- * (`text`, ohne Text das Thema), Breite `bodyColumns`, Umbruch `wrap`; die Knöpfe bleiben, der zweite heißt dann „Zuklappen“.
- * Seit 0.29.1 in einer runden Box mit Rahmen `ACCENT`, `paddingX: 1` und Hintergrund `bg` (`noteBg`, fehlt er: nur Rahmen).
- * Ein bekanntes, schlimmer gewordenes Thema: `✦ Achtung · schlimmer geworden · <thema>`.
- */
-function noteView(n: Note, cols: number, digits: boolean, button: NoteButton, press: (a: NoteAction) => void, open = false, bg?: string, chat?: RenderNode): RenderElement {
-  const x = t()
-  const b = (key: string, label: string, hotkey: string, a: NoteAction) => button({ key, label, plain: true, ...(digits ? { hotkey } : {}), onPress: () => press(a) })
-  const worse = n.worse ? [el('Text', { dimColor: true }, [' · ']), el('Text', { color: ACCENT }, [x.noteWorse])] : []
-  const head = el('Text', {}, [el('Text', { color: ACCENT }, ['✦ ']), el('Text', { color: ACCENT, bold: true }, [x.noteTag[n.art]]), ...worse, el('Text', { dimColor: true }, [' · ']), el('Text', {}, [n.thema])])
-  const width = Math.max(20, cols)
-  // Nachtrag 0.31.3: der Kopf allein in der ersten Zeile, darunter immer alle drei Knöpfe in einer eigenen Zeile. Vorher brachen sie
-  // mit dem Kopf um, und bei langem Thema stand „An Claude geben“ hinter dem Text, die anderen zwei darunter. `flexWrap` bleibt nur für
-  // ein sehr schmales Band (unter etwa 50 Spalten passen die drei Knöpfe nicht nebeneinander).
-  const buttons = el('Box', { key: 'sidekick-note-buttons', flexDirection: 'row', flexWrap: 'wrap', columnGap: 3 }, [
-    b('sidekick-note-claude', x.noteClaude, '1', 'claude'),
-    b('sidekick-note-explain', open ? x.noteCollapse : x.noteExplain, '2', 'explain'),
-    b('sidekick-note-ignore', x.noteIgnore, '0', 'ignore'),
-    // Nachtrag 0.32.0: Knopf „Chat“ in derselben Zeile, rechts über einen Abstandhalter oder links hinten an
-    ...(chat ? [el('Box', { flexGrow: 1 }, []), chat] : []),
-  ])
-  // `xs` (Desktop 8 px, Terminal 0 Zeilen, docs/raw/en/reference.md:371-377): Der native Knopf im Desktop ragt etwa 4 px über seine
-  // Zeile und läge sonst auf dem Kopf (Probe 2026-11-17, band-zeilenabstand)
-  const top = el('Box', { key: 'sidekick-note-head', width }, [el('Text', { wrap: 'wrap' }, [head])])
-  if (!open) return el('Box', { key: 'sidekick-note', flexDirection: 'column', rowGap: 'xs', width }, [top, buttons])
-  return el('Box', { key: 'sidekick-note', flexDirection: 'column', rowGap: 'xs', width }, [
-    top,
-    // Nachtrag 0.31.3: kleiner Abstand `sm` (Desktop 12 px) zwischen Knopfzeile und Erklärungsbox; im Terminal 0 Zeilen
-    el('Box', { key: 'sidekick-note-body', flexDirection: 'column', rowGap: 'sm', width }, [
-      buttons,
-      // Nachtrag 0.29.1: blau umrahmte Box, Hintergrund aus noteBg (ohne Farbe nur der Rahmen)
-      el('Box', { key: 'sidekick-note-text', borderStyle: 'round', borderColor: ACCENT, paddingX: 1, width, ...(bg ? { backgroundColor: bg } : {}) }, [
-        el('Text', { wrap: 'wrap' }, [n.text || n.thema]),
-      ]),
-    ]),
-  ])
 }
 
 /**
@@ -2576,50 +2062,18 @@ async function helpCommand($: EngineInterface): Promise<string> {
   await bindSession($)
   const now = await $.clock.now()
   const hs = await loadHints($)
-  const known = cleanTopics(await $.store.get('notes:known')).length
   const source = settings.ttl ? 'set' : mem.ttlSource === 'gemessen' ? 'measured' : 'default'
-  const data = sidekickHelp({ settings, ttl: { min: ttlOf(mem, settings.ttl), source }, hints: { on: hs.on, off: hs.off }, known, now, deck: await hasDeck($), cfg })
+  const data = sidekickHelp({ settings, ttl: { min: ttlOf(mem, settings.ttl), source }, hints: { on: hs.on, off: hs.off }, now, cfg })
   const tag = `#${(++helpNo).toString(36)}${now.toString(36).slice(-5)}`
   helps.set(tag, data)
   while (helps.size > 10) helps.delete(helps.keys().next().value as string)
   return helpMarkdown(data, tag)
 }
 
-/** `/sidekick notes [on|off|forget|status]` (Nachtrag 0.13.0, Verhalten 8). */
-async function notesCommand($: EngineInterface, rest: string): Promise<string> {
-  const a = rest.trim().toLowerCase()
-  // Nur die Wörter aus NOTES_WORDS (die Hilfe nennt jedes, Nachtrag 0.14.0)
-  if (a && !(NOTES_WORDS as readonly string[]).includes(a)) return t().notesUnknown(a)
-  await loadSettings($)
-  let note = ''
-  if (a === 'on' || a === 'off') {
-    const patch = cfgPatch(settings, { ...settings, notes: a === 'on' })
-    if (Object.keys(patch).length) {
-      const w = await writeCfg($, patch)
-      note = writeNote(w, lang())
-      if (!w.ok) return note
-    }
-    if (a === 'off') {
-      await bindSession($)
-      if (ses.note) {
-        ses.note = null
-        saveSes($, await $.clock.now())
-      }
-      $.ui.invalidate('ui.render')
-    }
-  } else if (a === 'forget') {
-    const n = cleanTopics(await $.store.get('notes:known')).length
-    await $.store.set('notes:known', [])
-    return t().notesForgot(n)
-  }
-  const known = cleanTopics(await $.store.get('notes:known')).length
-  const status = t().notesStatus(settings.notes, known, settings.level === 'off')
-  return note ? `${note}\n\n${status}` : status
-}
-
 /** Eine Anfrage der Hauptschleife: Cache-Messung wie limit-bars, Kaltstarts ohne Rückfrage, offene Ersparnis-Buchung. */
-async function afterStep($: EngineInterface, u: StepUsage, startedAt: number) {
+async function afterStep($: EngineInterface, u: StepUsage, startedAt: number, turnFirst = false) {
   await bindSession($)
+  const pauseMs = mem.lastActivity ? startedAt - mem.lastActivity : 0
   const total = totalInput(u)
   // Deutlich geschrumpfter Kontext gilt als Kompaktierung, nicht als Kaltstart (auch nach `/rewind`). Seit 0.19.0 meldet zusätzlich
   // `session.compact` die Compaction (B2): Die erste Anfrage danach lag in S2 bei 0,57 der alten Größe, knapp unter der Grenze
@@ -2635,8 +2089,12 @@ async function afterStep($: EngineInterface, u: StepUsage, startedAt: number) {
   if (res.coldWritten) {
     if (!asked) {
       const usd = rewriteCost(res.coldWritten, res.mem.model, ttl, total) // Preisstufe nach dem ganzen Prompt (Review 0.11.0 K4)
+      // Nachtrag 0.33.0 C: Lage in der Runde, Pause, Größe und Warmhalten gerechnet (nichts wird warm gehalten)
+      const wo: KaltWo = !turnFirst ? 'mitte' : turnOwnStart ? 'start' : 'anders'
+      const warm = warmCost(total, res.mem.model, pauseMs, ttl)
       bookDay($, startedAt, (d) => {
         d.kaltOhne = { n: d.kaltOhne.n + 1, usd: d.kaltOhne.usd + usd }
+        bookKalt(d, { wo, pauseMs, tokens: total, usd, warm })
       })
     }
   }
@@ -2656,6 +2114,9 @@ async function afterStep($: EngineInterface, u: StepUsage, startedAt: number) {
   })
 }
 
+// Werte früherer Funktionen, die nichts mehr liest
+const UNREAD_KEYS = ['split:last', 'held:last', 'prompts:recent', 'prompts:seen', 'prompts:budget', 'prompts:budget-intent', 'notes:seen', 'notes:skip', 'notes:ignored']
+
 /** Aufräumen beim Start: Cache- und Sitzungs-Einträge älter als 7 Tage; alte Bilanzen verdichten (SPEC Zustand). */
 async function housekeeping($: EngineInterface) {
   const now = await $.clock.now()
@@ -2664,8 +2125,9 @@ async function housekeeping($: EngineInterface) {
     const v = (await $.store.get(k)) as { savedAt?: unknown } | undefined
     if (!v || typeof v.savedAt !== 'number' || now - v.savedAt > KEEP_DAYS * DAY) await $.store.delete(k)
   }
-  // Reste der Aufteilung (0.9 bis 0.14), die nichts mehr liest
-  for (const k of keys.filter((x) => x === 'split:last' || x === 'held:last')) await $.store.delete(k)
+  // Reste, die nichts mehr liest: Aufteilung (0.9 bis 0.14) und Prompt-Erkennung (0.21 bis 0.34). `prompts:recent` enthielt Auszüge eigener
+  // Nachrichten, die bisher von selbst verfielen. `prompts:saved` (Sicherung) und `notes:known` bleiben
+  for (const k of keys.filter((x) => UNREAD_KEYS.includes(x))) await $.store.delete(k)
   // Die letzte Übergabe bis 0.21.3 (`handoff:last`) zieht einmal in die Liste `handoffs` (Ausbau 0.22.0)
   if (keys.includes('handoff:last')) {
     await $.store.set('handoffs', await loadHandoffs($))
@@ -2728,11 +2190,8 @@ async function statusText($: EngineInterface): Promise<string> {
   out.push(x.rowLevel(x.level[settings.level], x.levelDesc[settings.level]))
   out.push(x.rowThreshold(tokensText(settings.threshold)))
   out.push(x.rowBig(tokensText(settings.big)))
-  out.push(x.rowSkills(onOff(settings.skills)))
   out.push(x.rowTtl(ttl, settings.ttl ? x.ttlSet : mem.ttlSource === 'gemessen' ? x.ttlMeasured : x.ttlDefault))
-  out.push(x.rowNotes(onOff(settings.notes), cleanTopics(await $.store.get('notes:known')).length))
   out.push(x.rowTips(onOff(settings.tips.first), onOff(settings.tips.auto)))
-  out.push(x.rowLoop(onOff(settings.loop.on)))
   if (mem.ctx) out.push(x.rowCtx(tokensText(mem.ctx), cacheText(st.kind, st.left)))
   out.push('', x.summary(ses.summary), '')
   out.push(x.lastHint(ses.last ? `${hhmm(ses.last.at)} · ${ses.last.line}` : ''), '')
@@ -2748,9 +2207,6 @@ async function statusText($: EngineInterface): Promise<string> {
   out.push(x.modeLegend, '')
   const hs = await loadHints($)
   out.push(x.hintsLine(onOff(hs.on), hs.off.join(', ')), '')
-  // Umzug der gespeicherten Prompts nach prompt-deck (Ausbau 0.29.0, Verhalten 6)
-  const mv = await movedLine($)
-  if (mv) out.push(mv, '')
   out.push(x.change(USAGE))
   return out.join('\n')
 }
@@ -2793,295 +2249,21 @@ async function hintsCommand($: EngineInterface, rest: string): Promise<string> {
   return note ? `${note}\n\n${out}` : out
 }
 
-// ---------- Gespeicherte Prompts: seit 0.29.0 in prompt-deck (Ausbau 0.29.0; bis 0.28.1 Nachtrag 0.21.0) ----------
-// sidekick erkennt weiter wiederholte Prompts und bietet das Speichern an (prompt-deck SPEC E6); gespeichert, gesendet und als Knopf
-// gezeichnet wird in prompt-deck. Der Weg dorthin ist `/deck save …` über `$.command.run` (origin `{ kind: 'plugin', name: 'sidekick' }`,
-// types@2.1.325:3313-3326), nie aus einem Hook, auf den Zug oder Start warten: immer über `later()`.
-
 /** Läuft gerade eine Antwort im Hauptchat? `turn.step` setzt, `turn.complete` (ohne `agentId`) löscht. */
 let turnRunning = false
-let pChain: Promise<unknown> = Promise.resolve() // `prompts:*` lesen, ändern, schreiben nacheinander
 /** Abstand zwischen einem Befehl bzw. einem Klick und dem Aufruf, der nicht aus dem Hook heraus laufen darf (`later`). */
 const SUBMIT_DELAY_MS = 100
-/** Umzug nach dem Start (Verhalten 6): so lange nach `session.start`, damit prompt-deck `/deck` und `prompt-deck.saved` gesetzt hat. */
-const MOVE_DELAY_MS = 1500
 
-/**
- * `prompt-deck.saved`: Namen und Wortmengen der in prompt-deck gespeicherten Prompts. null = prompt-deck fehlt, schrieb noch nicht
- * (nach /clear bis zur nächsten Änderung, en/interface.md:942) oder das Lesen scheitert: dann bietet sidekick nichts an.
- */
-async function deckSaved($: EngineInterface): Promise<DeckItem[] | null> {
-  try {
-    return cleanDeckSaved((await $.state.get({ plugin: 'prompt-deck', key: 'saved' })).value)
-  } catch {
-    return null
-  }
-}
-
-/** Ist `/deck` von prompt-deck angemeldet? Ohne: kein Umzug, und die alten Unterbefehle sagen, wie man prompt-deck installiert. */
-async function hasDeck($: EngineInterface): Promise<boolean> {
-  try {
-    return (await $.command.list()).some((c) => c.name === DECK_CMD)
-  } catch {
-    return false
-  }
-}
-
-/**
- * Der einzige Aufruf von `/deck` (wie `tick`: validate nennt je Call die Funktionen, die ihn enthalten). Nur aus einem Timer oder
- * einem Klick, nie aus einem Hook (types@2.1.325:3313-3326). Fehler kommen als `other` zurück, nie als Ausnahme.
- */
-async function deckRun($: EngineInterface, args: string): Promise<DeckAnswer> {
-  try {
-    return deckAnswer((await $.command.run({ command: DECK_CMD, args })).text)
-  } catch (err) {
-    return { kind: 'other', why: msg(err), human: '' }
-  }
-}
-
-/** `deckRun` zeitversetzt über `later()`: aus `onPress` wie aus einem Hook derselbe sichere Weg (Auftrag 0.29.0, Probe P1 prompt-deck). */
-function deckLater($: EngineInterface, args: string): Promise<DeckAnswer> {
-  return new Promise<DeckAnswer>((resolve) => {
-    try {
-      later($, SUBMIT_DELAY_MS, () => {
-        deckRun($, args).then(resolve, (err) => resolve({ kind: 'other', why: msg(err), human: '' }))
-      })
-    } catch (err) {
-      resolve({ kind: 'other', why: msg(err), human: '' })
-    }
-  })
-}
-
-/**
- * `prompts:moved` (Verhalten 6): wann und wie viele Einträge aus `prompts:saved` in prompt-deck stehen; null = noch nicht umgezogen.
- * `full` (Review K2): prompt-deck war voll, der Umzug gilt trotzdem als beendet (sonst schriebe jeder Start neue `/deck save`-Zeilen).
- */
-type Moved = { at: number; n: number; full?: true }
-function cleanMoved(v: unknown): Moved | null {
-  const o = (v && typeof v === 'object' ? v : null) as { at?: unknown; n?: unknown; full?: unknown } | null
-  return o && typeof o.at === 'number' && typeof o.n === 'number' ? { at: o.at, n: o.n, ...(o.full === true ? { full: true as const } : {}) } : null
-}
-
-/**
- * Umzug, einmalig (SPEC 0.29.0 Verhalten 6): Ist `/deck` da, `prompts:saved` nicht leer und `prompts:moved` nicht gesetzt, gibt sidekick
- * jeden Eintrag, dessen Name noch nicht in `prompt-deck.saved` steht, nacheinander mit `/deck save [--off] [--manual] <name> <text>`
- * ab. Gelingt alles (oder steht schon da), merkt er sich `prompts:moved`; scheitert einer, bleibt es ungesetzt, und der nächste Start
- * versucht die fehlenden (vorhandene Namen werden übersprungen, prompt-deck überschreibt nie). `prompts:saved` bleibt als Sicherung.
- * Ohne `prompt-deck.saved` wartet er auf den nächsten Start: sonst entstünden in prompt-deck Doppel unter `<name>-2`.
- * Antwortet prompt-deck `full`, endet der Umzug sofort und gilt als beendet (`full: true`, Review K2). Nicht in `-p` (Review K4):
- * dort ist die Liste der Oberflächen leer, und jeder Lauf schriebe sonst `/deck save`-Zeilen in einen Chat ohne Nutzer.
- */
-async function movePrompts($: EngineInterface): Promise<void> {
-  if (cleanMoved(await $.store.get('prompts:moved'))) return
-  const list = cleanSaved(await $.store.get('prompts:saved'))
-  if (!list.length || !(await hasDeck($))) return
-  if (!(await $.session.surfaces()).length) return
-  const there = await deckSaved($)
-  if (!there) return
-  const names = new Set(there.map((s) => s.name))
-  let ok = true
-  let full = false
-  for (const s of list) {
-    if (names.has(s.name)) continue
-    const r = await deckRun($, `save ${migrateArgs(s)}`)
-    if (r.kind === 'saved') names.add(s.name)
-    else if (r.kind === 'full') {
-      full = true
-      break
-    } else ok = false
-  }
-  const n = list.filter((s) => names.has(s.name)).length
-  if (full) await $.store.set('prompts:moved', { at: await $.clock.now(), n, full: true })
-  else if (ok) await $.store.set('prompts:moved', { at: await $.clock.now(), n })
-}
-
-/** `/sidekick save|prompts|forget|buttons` (bis 0.28.1): eine Version lang der Verweis auf `/deck …` (Verhalten 2). */
-async function movedCommand($: EngineInterface, verb: string): Promise<string> {
-  const target = movedTarget(verb) ?? '/deck'
-  return (await hasDeck($)) ? t().pr.moved(verb.toLowerCase(), target) : t().pr.movedInstall(verb.toLowerCase(), target)
-}
-
-/** Zeile in `/sidekick status`: Umzug erledigt (Datum, Sicherung bleibt) oder alte Prompts warten auf prompt-deck. */
-async function movedLine($: EngineInterface): Promise<string> {
-  const moved = cleanMoved(await $.store.get('prompts:moved'))
-  if (moved) return moved.full ? t().pr.movedFull(moved.n, cleanSaved(await $.store.get('prompts:saved')).length, shortDate(moved.at)) : t().pr.movedState(moved.n, shortDate(moved.at))
-  const n = cleanSaved(await $.store.get('prompts:saved')).length
-  return n ? t().pr.movedWaiting(n) : ''
-}
-
-/** Eigene Nachrichten mit ihrer ID aus `UserMessage` (das Angebot kommt erst nach dem Senden und sucht dann seine Nachricht). */
-let ownRendered: { id: string; text: string }[] = []
-/** Ein Angebot, das auf die nächste eigene Nachricht wartet (die eigene hatte schon eine Zeile oder wurde nicht gezeichnet). */
-let offerWait: (Offer & { forText?: string }) | null = null
-
-/**
- * Wie die Erkennung Gruppen bildet (SPEC „Bau 0.21.0“, Probe): `words` über die Wortmenge (Vorfilter der SPEC), `intent` über eine
- * Absicht je Nachricht, die Haiku vergibt (Variante B).
- */
-const DETECT: 'words' | 'intent' = 'intent'
-/** Absicht-Aufrufe je Tag (Variante B); die Vorschlags-Aufrufe begrenzt `HAIKU_PER_DAY` aus prompts.ts. */
-const INTENT_PER_DAY = 80
-/** Haiku für Absicht und Vorschlag: das `CHECK`-Modell, effort low (Probe), kurze Ausgabe, 8 s. */
-const PROPOSE = { model: CHECK.model, effort: 'low', maxTokens: 1200, timeoutMs: 8000 } as const
-const INTENT = { model: CHECK.model, effort: 'low', maxTokens: 600, timeoutMs: 8000 } as const
-
-/** Ein Haiku-Aufruf der Erkennung, gebucht unter der Rolle `prompts`; ohne Antwort ''. */
-// Auch das Urteil der Warteschlange (Ausbau 0.24.0, `QUEUE`, eigene Buchung über `book`, Abbruch über `signal`)
-async function haiku(
-  $: EngineInterface,
-  spec: typeof PROPOSE | typeof INTENT | typeof QUEUE | typeof CATALOG_SPEC,
-  system: string,
-  prompt: string,
-  o: { signal?: AbortSignal; book?: typeof bookPrompts } = {},
-): Promise<string> {
+/** Das eigene Haiku-Urteil des Skill-Katalogs, gebucht unter der Rolle `katalog`; ohne Antwort ''. */
+async function haiku($: EngineInterface, system: string, prompt: string, signal?: AbortSignal): Promise<string> {
   const t0 = await $.clock.now()
-  const r = await $.model.complete({ ...spec, system, prompt }, o.signal ? { signal: o.signal } : undefined)
+  const r = await $.model.complete({ ...CATALOG_SPEC, system, prompt }, signal ? { signal } : undefined)
   const ms = (await $.clock.now()) - t0
   // `usage` kommt auf jedem Arm, auch bei Abbruch (types:6131): immer buchen
-  const usd = completeCost(r.usage as CompleteUsage, spec.model)
-  const book = o.book ?? bookPrompts
-  bookDay($, t0, (d) => book(d, spec.model, usd, ms, r.usage as CompleteUsage))
+  const usd = completeCost(r.usage as CompleteUsage, CATALOG_SPEC.model)
+  bookDay($, t0, (d) => bookCatalog(d, CATALOG_SPEC.model, usd, ms, r.usage as CompleteUsage))
   return r.isAnswered ? r.text : ''
 }
-
-/** Tagesgrenze `prompts:budget` (bzw. `prompts:budget-intent`) prüfen und einen Aufruf verbuchen; false: heute keiner mehr. */
-async function takeBudget($: EngineInterface, key: string, max: number, now: number): Promise<boolean> {
-  const day = dayKey(now)
-  // Nacheinander mit den anderen `prompts:*`-Änderungen dieser Session (Review 0.21.0 K5); zwischen Sessions bleibt der Store nicht atomar
-  const run = pChain.then(async () => {
-    const b = cleanBudget(await $.store.get(key))
-    if ((b.day === day ? b.n : 0) >= max) return false
-    await $.store.set(key, useBudget(b, day))
-    return true
-  })
-  pChain = run.catch(() => {})
-  return run
-}
-
-/**
- * Merken und Erkennen (Nachtrag 0.21.0), ganz im Hintergrund: prompt.submit wartet nicht darauf, Fehler werden verschluckt.
- * Nur eigene getippte Nachrichten in der Stufe Begleiter, nicht in `-p` (dort ist `surfaces()` leer, isOwn).
- */
-async function rememberPrompt($: EngineInterface, text: string, kind: string) {
-  if (!remembers(text, kind) || isHostNote(text)) return
-  const st = await loadSettings($)
-  if (st.level !== 'guide') return
-  // In `-p` tragen Nachrichten `sdk` ohne Desktop-Oberfläche: isOwn ist dann false
-  if (!(await isOwn($, kind))) return
-  await bindSession($)
-  const sid = sessionId
-  if (!sid) return
-  const now = await $.clock.now()
-  const entry = recentOf(text, sid, now)
-  const de = lang()
-  // Variante B: erst die Absicht (mit den bekannten), dann merken
-  if (DETECT === 'intent') {
-    const list = cleanRecent(await $.store.get('prompts:recent'), now)
-    if (!(await takeBudget($, 'prompts:budget-intent', INTENT_PER_DAY, now))) return
-    const intent = parseIntent(await haiku($, INTENT, intentSystem(de), intentPrompt(text, knownIntents(list), de)))
-    if (!intent) return // einmalig: nicht gemerkt
-    entry.intent = intent
-  }
-  const list = await new Promise<PromptRecent[]>((resolve, reject) => {
-    pChain = pChain
-      .then(async () => {
-        const l = cleanRecent(await $.store.get('prompts:recent'), now)
-        // Im Modus `intent` liest niemand die gespeicherte Wortmenge (Review 0.21.0 K5): Platz im Store sparen
-        const kept = DETECT === 'intent' ? { ...entry, words: [] } : entry
-        await $.store.set('prompts:recent', addPromptRecent(l, kept, now))
-        resolve(l)
-      })
-      .catch(reject)
-  })
-  const seen = seenSet(cleanSeen(await $.store.get('prompts:seen')))
-  const group = DETECT === 'intent' ? intentGroup(list, entry, seen) : candidates(list, entry, seen)
-  if (!group) return
-  // Ausbau 0.29.0 (Verhalten 3): gespeichert wird in prompt-deck. Ohne `prompt-deck.saved` (prompt-deck fehlt, nach /clear) kein
-  // Angebot und kein Vorschlags-Aufruf; die Gruppe bleibt ungesehen und kann später noch angeboten werden
-  const own = await deckSaved($)
-  if (!own || nearSaved(own, entry.words)) return
-  if (!(await takeBudget($, 'prompts:budget', HAIKU_PER_DAY, now))) return
-  const p = parseProposal(await haiku($, PROPOSE, proposeSystem(de), proposePrompt(group, de)))
-  const ids = group.map((g) => g.id)
-  if (!p) {
-    markSeen($, ids)
-    return
-  }
-  // Den Namen prüfen wie beim Speichern; belegt: der freie Vorschlag
-  const c = checkName(p.name, own.map((s) => s.name), false)
-  const name = c.ok ? c.name : c.suggest
-  if (!name) return
-  await bindSession($)
-  bookDay($, now, (d) => countPrompt(d, 'angeboten'))
-  deliverOffer($, { name, text: p.text, ids }, text)
-}
-
-/**
- * Das Angebot unter die Nachricht, aus der es kam: nur wenn sie schon gezeichnet ist und noch keine eigene Zeile hat. Sonst wartet es
- * auf die nächste eigene Nachricht (Prüf-Zeile darunter, offene Rückfrage, nicht gesendet).
- */
-function deliverOffer($: EngineInterface, offer: Offer, srcText: string) {
-  const r = ownRendered.find((x) => x.text === srcText.trim())
-  if (r && !ses.hints.some((h) => h.id === r.id)) {
-    ses.hints = [...ses.hints, { id: r.id, line: t().pr.offerLine(offer.name), offer }].slice(-30)
-    $.clock
-      .now()
-      .then((now) => saveSes($, now))
-      .catch(() => {})
-    $.ui.invalidate('ui.render')
-    return
-  }
-  offerWait = { ...offer }
-}
-
-/** Gruppe in `prompts:seen` merken: verneint, abgelehnt oder gespeichert löst sie keinen Aufruf mehr aus. */
-function markSeen($: EngineInterface, ids: readonly string[]) {
-  if (!ids.length) return
-  pChain = pChain
-    .then(async () => $.store.set('prompts:seen', addSeen(cleanSeen(await $.store.get('prompts:seen')), ids)))
-    .catch(() => {})
-}
-
-/**
- * Knopf am Angebot (Ausbau 0.29.0, Verhalten 4): „Speichern“ gibt den Prompt über `/deck save <name> <text>` an prompt-deck ab
- * (zeitversetzt über `later()`) und wertet die erste Zeile der Antwort aus: `saved <name>` → Zeile „gespeichert als /p <name>“ und
- * Toast; `full`/`refused …` oder ein Fehler → Toast mit dem Satz von prompt-deck, das Angebot bleibt offen. Nein merkt die Gruppe
- * als abgelehnt.
- */
-async function answerOffer($: EngineInterface, id: string, yes: boolean) {
-  const h = ses.hints.find((x) => x.id === id)
-  if (!h?.offer || h.offerDone || pressing.has(id)) return
-  const of = h.offer
-  pressing.add(id)
-  $.ui.invalidate('ui.render')
-  try {
-    if (yes) {
-      const r = await deckLater($, `save ${of.name} ${of.text}`)
-      if (r.kind !== 'saved') {
-        $.ui.toast(r.human || t().pr.deckFailed(r.kind === 'other' ? r.why : r.kind === 'full' ? 'full' : `refused ${r.why}`.trim()), { timeoutMs: 15000 })
-        return
-      }
-      $.ui.toast(t().pr.savedToast(r.name), { timeoutMs: 10000 })
-      if (r.name !== of.name) h.offer = { ...of, name: r.name }
-    }
-    const now = await $.clock.now()
-    await bindSession($)
-    bookDay($, now, (d) => countPrompt(d, yes ? 'gespeichert' : 'abgelehnt'))
-    markSeen($, of.ids)
-    h.offerDone = yes ? 'saved' : 'no'
-    saveSes($, now)
-  } catch (err) {
-    $.ui.toast(t().pr.deckFailed(msg(err)), { timeoutMs: 10000 })
-  } finally {
-    pressing.delete(id)
-    $.ui.invalidate('ui.render')
-  }
-}
-
-// ---- Warteschlange (Ausbau 0.24.0; Entscheidung Fynn 2026-11-08: Variante B „durchlassen mit Hinweis“). Schreibt der Nutzer, während
-// Claude arbeitet, und ist die Nachricht klar ein eigener, späterer Punkt, geht sie wie bisher sofort in die laufende Runde, dazu bekommt
-// Claude unsichtbar einen Hinweis (`context`, types@2.1.319:9800-9808) und unter der Blase steht sidekicks graue Zeile. Nichts wird
-// zurückgehalten: kein `{ drop }`, keine rote Warnung der App, keine doppelte Blase (Probe P1, SPEC „Bau 0.24.0“). Reine Logik in queue.ts.
 
 // ---- Skill-Katalog (Ausbau 0.25.0). Passt ein Eintrag aus hooks/catalog.ts zur Nachricht, schlägt sidekick ihn einmal je Chat vor:
 // mitgeliefert → Rückfrage „Mit … senden“ (der Skill-Text geht als `context` mit, kein `{ drop }`, Probe P1 Weg B); Verweis → Rückfrage
@@ -3137,7 +2319,7 @@ type CatAct = { act: 'skill' | 'run' | 'copy' | 'send' | 'mute' | 'line'; c: Cat
  */
 async function catalogStep($: EngineInterface, typed: string, cands: readonly CatalogEntry[], kat: CatalogVerdict | null | undefined, signal: AbortSignal, resendable = true): Promise<CatAct | null> {
   if (!cands.length) return null
-  const v = kat !== undefined ? kat : parseCatalog(await haiku($, CATALOG_SPEC, catalogSystem(), catalogPrompt({ text: typed, summary: ses.summary, cands }), { signal, book: bookCatalog }), cands.map((c) => c.id))
+  const v = kat !== undefined ? kat : parseCatalog(await haiku($, catalogSystem(), catalogPrompt({ text: typed, summary: ses.summary, cands }), signal), cands.map((c) => c.id))
   const c = catalogPick(v, cands)
   if (!c || !v) return null
   const grund = v.grund
@@ -3350,25 +2532,18 @@ async function settingsCommand($: EngineInterface, rest: string): Promise<string
 const svBusy = new Set<SvKey>()
 
 /**
- * Schalter, deren Befehl mehr tut als das Feld zu schreiben (Review 0.31.0 S1): `queue` schreibt `sidekick.status` für prompt-deck,
- * `notes off` räumt einen stehenden Hinweis weg, `tips on` und `loop on` beenden eine Ruhe. Die Knöpfe gehen deshalb durch dieselben
+ * Schalter, deren Befehl mehr tut als das Feld zu schreiben (Review 0.31.0 S1): `tips on` beendet eine Ruhe. Die Knöpfe gehen deshalb durch dieselben
  * Befehlsfunktionen; deren Antwort (auch „schon an“) wird der Toast.
  */
 function svViaCommand($: EngineInterface, key: SvKey, on: boolean): Promise<string> | null {
   const w = on ? ' on' : ' off'
   switch (key) {
-    case 'queue':
-      return queueCommand($, w)
-    case 'notes':
-      return notesCommand($, w)
     case 'modelTip':
       return tipsCommand($, w)
     case 'modelTipAuto':
       return tipsCommand($, ` auto${w}`)
     case 'modelTipHaiku':
       return tipsCommand($, ` haiku${w}`)
-    case 'retryLoop':
-      return loopCommand($, w)
     case 'maintenanceHints':
       return hintsCommand($, w)
     case 'catalog':
@@ -3494,97 +2669,6 @@ function settingsTree($: EngineInterface, e: Parameters<EngineInterface['ui']['r
   }
   kids.push(el('Box', { marginTop: 1 }, [el('Text', { dimColor: true }, [x.foot])]))
   return el('Box', { key: 'sidekick-settings', flexDirection: 'column' }, kids)
-}
-
-/** `prompt-deck.later` (Ausbau 0.29.0): Zeitpunkt des Klicks auf „Danach“, null ohne Markierung, ohne prompt-deck oder bei einem Fehler. */
-async function armedLater($: EngineInterface): Promise<number | null> {
-  try {
-    return deckLaterAt((await $.state.get({ plugin: 'prompt-deck', key: 'later' })).value)
-  } catch {
-    return null
-  }
-}
-
-/**
- * Urteil in `prompt.submit` (Verhalten 1): `later` = die Nachricht ist ein späterer Punkt; `text` = die Nachricht ohne Präfix
- * „danach:“/„later:“, wenn sie eins hatte. Nur unter E1: vom Nutzer getippt, Stufe Begleiter, Einstellung `queue` an, nicht `-p`;
- * der Hinweis nur während einer Runde (`turnId`) und nicht bei `wait` (ctrl+x enter gehört Claude Codes eigener Warteschlange).
- * Vorrang: Knopf „Danach“ (seit 0.29.0 von prompt-deck), dann Präfix, dann Regeln und Haiku. Die graue Zeile hängt an der nächsten
- * eigenen Zeile (`pending`).
- */
-async function queueJudge($: EngineInterface, e: { text: string; turnId?: string; wait: boolean; origin: { kind: string }; attachments?: readonly unknown[] }, signal: AbortSignal): Promise<{ later: boolean; text?: string }> {
-  if (e.origin.kind === 'plugin') return { later: false }
-  await loadSettings($)
-  if (settings.level !== 'guide' || cfg.queue === false) return { later: false }
-  // `isOwn`: composer/bridge, oder sdk nur im Desktop; in `-p` ist `surfaces()` leer
-  if (!(await isOwn($, e.origin.kind))) return { later: false }
-  const pre = laterPrefix(e.text)
-  const out = pre ? { text: pre.text } : {}
-  if (!e.turnId || e.wait) return { later: false, ...out }
-  const text = pre ? pre.rest : stripLeadReminders(e.text)
-  let grund = t().q.ruleReason
-  // Delta-Review K1: eine leere Nachricht oder ein Slash-Befehl verbraucht die Markierung nicht und bekommt keinen Hinweis
-  if (!text.trim() || text.trim().startsWith('/')) return { later: false, ...out }
-  // Knopf „Danach“ von prompt-deck (Ausbau 0.29.0, Verhalten 5): gilt, wenn er in dieser Runde geklickt und noch nicht verbraucht ist.
-  // Verbraucht: `laterUsed` in `sidekick.status`, daraufhin löscht prompt-deck die Markierung und zeigt wieder „Danach“
-  const mark = await armedLater($)
-  if (mark !== null && mark >= turnStartAt && mark !== laterUsed) {
-    laterUsed = mark
-    pushStatus($)
-    grund = t().q.buttonReason
-  } else if (pre) {
-    grund = t().q.prefixReason
-  } else {
-    const rule = queueRule(e.text, !!e.attachments?.length)
-    if (rule === 'now') return { later: false }
-    if (rule === null) {
-      const msgs = await $.session.messages()
-      // Rundenauftrag: die letzte eigene Nachricht im Verlauf; die neue ist noch nicht darin
-      let turnPrompt = ''
-      for (let i = msgs.length - 1; i >= 0; i--) {
-        const m = msgs[i]
-        const s = stripLeadReminders(String(m?.text ?? '')).trim()
-        if (m?.role === 'user' && s && !isHostNote(s)) {
-          turnPrompt = s
-          break
-        }
-      }
-      const tail = lastReply(msgs, '', QUEUE_TAIL)
-      const v = parseQueue(await haiku($, QUEUE, queueSystem(), queuePrompt({ text, turnPrompt, tail }), { signal, book: bookQueue }))
-      if (!laterByVerdict(v)) return { later: false }
-      grund = v?.grund ?? ''
-    }
-  }
-  await bindSession($)
-  bookDay($, await $.clock.now(), (d) => countQueue(d, 'markiert'))
-  // Delta-Review S1: Die Zeile hängt an der Zeile, wie sie getippt wurde (mit Präfix); `alt` ist der Text ohne Präfix
-  pending = { text: stripLeadReminders(e.text), ...(pre ? { alt: pre.rest } : {}), line: t().q.line(grund) }
-  // Review 0.24.0 K2: nach dem Senden einmal neu zeichnen, wie bei den anderen Zeilen (sendWithWartung)
-  later($, 100, () => {
-    try {
-      $.ui.invalidate('ui.render')
-    } catch {
-      // ohne Neuzeichnen
-    }
-  })
-  return { later: true, ...out }
-}
-
-/** `/sidekick queue [on|off]`: Zustand oder Schalter in userConfig (`queue`, docs/SETTINGS-SPEC.md §5). */
-async function queueCommand($: EngineInterface, rest: string): Promise<string> {
-  const x = t().q
-  await loadSettings($)
-  const a = rest.trim().toLowerCase()
-  const on = cfg.queue !== false
-  if (!a || a === 'status') return x.state(on, settings.level === 'guide')
-  if (a !== 'on' && a !== 'off') return x.usage
-  const want = a === 'on'
-  if (on === want) return x.already(want)
-  const w = await writeCfg($, { queue: want })
-  if (!w.ok) return writeNote(w, lang())
-  // `sidekick.status.later` folgt dem Schalter (0.29.0): prompt-deck zeigt „Danach“ nur damit
-  pushStatus($)
-  return [x.set(want), writeNote(w, lang())].filter(Boolean).join('\n')
 }
 
 // ---------- sidekick-Chat im Seitenfenster (Ausbau 0.30.0) ----------
@@ -3972,7 +3056,7 @@ async function chatTree($: EngineInterface, e: Parameters<EngineInterface['ui'][
 
   // Hintergrund der Entwurf-Box wie bei der Erklärung (0.29.1): im Terminal nur bei bekanntem Theme, sonst bleibt der Rahmen
   // VS Code: achtstelliges Hex ist dort nicht belegt (types@2.1.326:1996-2003), also nur der Rahmen
-  const draftBg = e.surface !== 'vscode' && s.turns.some((turn) => turn.draft) ? noteBg(e.surface, terminal ? await termTheme($) : undefined) : undefined
+  const draftBg = e.surface !== 'vscode' && s.turns.some((turn) => turn.draft) ? boxBg(e.surface, terminal ? await termTheme($) : undefined) : undefined
   const texts = { ...x, service: t().cat.service }
   s.turns.forEach((turn, i) => {
     const latest = i === s.turns.length - 1 && !busy
@@ -4106,8 +3190,6 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     // (Nachtrag 0.10.0); buddy() schreibt sie mit
     statusLast = undefined
     buddyKind = undefined
-    // /clear, /resume, /branch, Neustart (Ausbau 0.27.1): nichts von selbst an Claude schicken
-    pass = null
     // Cache kalt (Ausbau 0.20.0): nach /reload-plugins oder einem Neustart aus dem Store (`cache:<session>`) neu rechnen, dann der Takt
     try {
       coldNow = coldOf(await $.clock.now())
@@ -4129,18 +3211,9 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     housekeeping($).catch(() => {})
     // Ausbau 0.31.0: Umzugshinweis zu den entfernten Kopien, einmal
     movedStart($).catch(() => {})
-    // Umzug der gespeicherten Prompts nach prompt-deck (Ausbau 0.29.0, Verhalten 6): nie im Hook, auf den der Start wartet
-    // (`$.command.run` lehnt dort ab, types@2.1.325:3313-3325), sondern danach über einen einmaligen Timer
-    try {
-      later($, MOVE_DELAY_MS, () => {
-        movePrompts($).catch(() => {})
-      })
-    } catch {
-      // nächster Start
-    }
     // Befehle zuletzt, jeder für sich (CLAUDE.md, Registrieren in session.start); englisch
     for (const c of [
-      { name: 'sidekick', description: t().cmdSidekick, argumentHint: '[off|cache|guide|on|status|threshold 80k|big 150k|skills on|off|ttl 5|60|auto|hints …|notes on|off|forget|tips …|loop on|off|queue on|off|catalog …|chat [question]|settings|language|help]' },
+      { name: 'sidekick', description: t().cmdSidekick, argumentHint: '[off|cache|guide|on|status|threshold 80k|big 150k|ttl 5|60|auto|hints …|tips …|catalog …|chat [question]|settings|language|help]' },
       { name: 'savings', description: t().cmdSavings, argumentHint: '[detail] [today|week|all|help]' },
       // Ausbau 0.22.0 (von limit-bars übernommen). Hat noch ein anderes Plugin `/handoff`, lehnt die Engine das zweite ab (Probe 2026-11-07)
       { name: 'handoff', description: t().ho.cmd, argumentHint: '[show|continue|fork|text|help]' },
@@ -4171,21 +3244,13 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
       }
       return r
     }
-    // „Gut zu wissen“ (Nachtrag 0.13.0): an Schritt 6, 12, 18 … im Hintergrund, der Schritt wartet nicht
-    try {
-      maybeNote($, e)
-    } catch {
-      // Beiwerk
-    }
     let startedAt = 0
     let want = ''
-    // Eine Runde läuft (für /handoff und den Danach-Knopf); der erste Schritt nach turn.complete beginnt sie
+    // Eine Runde läuft (für /handoff); der erste Schritt nach turn.complete beginnt sie (`first`: Lage eines Kaltstarts)
     const first = !turnRunning
     turnRunning = true
     try {
       startedAt = await $.clock.now()
-      // Danach-Knopf von prompt-deck (Ausbau 0.29.0, Verhalten 5): Rundenstart merken, dann `sidekick.status.later` (nur bei Änderung)
-      if (first) turnStartAt = startedAt
       pushStatus($)
       // Modell-Tipp angenommen: jede Hauptanfrage dieses Chats auf das Ziel (S1 (ii), types:14677-14700 `model` umschreibbar)
       await bindSession($)
@@ -4196,15 +3261,13 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
         coldNow = false
         pushStatus($)
       }
-      // Vorschlag kurz vor Ablauf: verschwindet beim nächsten Turn (Verhalten 3)
-      if (sug) hideSuggest($, 'ignoriert', startedAt)
     } catch {
       // ohne Uhr keine Auswertung, ohne Tipp unverändert
     }
     const r = yield* next(want ? { ...e, model: want } : e)
     try {
       if (r.usage && startedAt) {
-        await afterStep($, r.usage, startedAt)
+        await afterStep($, r.usage, startedAt, first)
         tipStep($, r.usage as CompleteUsage & { model?: string }, startedAt)
       }
     } catch {
@@ -4235,18 +3298,6 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
   on('turn.complete', async ($, e, next) => {
     if (!e.agentId) {
       turnRunning = false
-      // „An Claude geben“ (Ausbau 0.27.1): Zug ohne weiteres Werkzeug beendet → als Nachricht; abgebrochen → still verwerfen
-      try {
-        passAtEnd($, e.turnId, e.isAborted)
-      } catch {
-        // Beiwerk
-      }
-      // Danach-Knopf (Ausbau 0.29.0): `sidekick.status.later` fällt weg; prompt-deck nimmt Knopf und Markierung daraufhin zurück
-      try {
-        pushStatus($)
-      } catch {
-        // Beiwerk
-      }
     }
     // /handoff (Ausbau 0.22.0): eine während des Turns verlangte Übergabe startet jetzt; die Antwort des Skills wird abgefangen. Nie
     // im Hook selbst: der Turn endet gerade, ein Dialog hielte ihn offen (limit-bars 0.14 captureHandoff)
@@ -4295,7 +3346,6 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
         ses.compacts += 1
         if (ses.compacts === 2 || ses.compacts === 4) ses.compactMark = ses.compacts
         ses.afterCompact = true
-        endSeries()
         saveSes($, now)
         // Cache kalt (0.20.0): nach einer Compaction schreibt die nächste Anfrage nur die Zusammenfassung, also nicht kalt (B2)
         if (coldNow) {
@@ -4317,10 +3367,8 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
 
   // Commits merken (Kurzfassung, Wiederholungsregel). `gitOperation` steht im Ergebnis von Bash und PowerShell (tools:4251, :4728)
   // Seit 0.18.0 auch `start_session` der Desktop-App (Modell-Tipp, Verhalten 4): ein `on` je Event und Matcher (CLAUDE.md)
-  // Seit 0.27.1 ohne Filter (Fynn 2026-11-16, „Sofort in die Runde“): ein offenes „An Claude geben“ hängt am nächsten Ergebnis des
-  // Hauptagenten. Bei fremden Werkzeugen nur `agentId` und `deny`; ohne `pass` geht `r` unverändert zurück (withPass)
-  on('tool.call', async ($, e, next) => {
-    if (e.tool !== 'Bash' && e.tool !== 'PowerShell' && e.tool !== START_TOOL) return withPass(e.agentId, await next(e))
+  // Seit 0.35.0 wieder mit Filter: Fremde Werkzeuge gehen nicht durch sidekick (0.27.1 bis 0.34.0 für „An Claude geben“)
+  on('tool.call', { tool: ['Bash', 'PowerShell', START_TOOL] }, async ($, e, next) => {
     if (e.tool === START_TOOL) {
       const a = e as unknown as Record<string, unknown>
       let plan: Awaited<ReturnType<typeof planStart>> = null
@@ -4338,7 +3386,7 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
           // Beiwerk
         }
       // `effort` bleibt (E3); ein höheres Modell als das eigene ignoriert die App (Werkzeugbeschreibung)
-      return withPass(e.agentId, await next(plan && !plan.selbst ? ({ ...a, model: plan.to } as unknown as typeof e) : e))
+      return next(plan && !plan.selbst ? ({ ...a, model: plan.to } as unknown as typeof e) : e)
     }
     const r = await next(e)
     try {
@@ -4354,30 +3402,20 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     } catch {
       // Beiwerk
     }
-    return withPass(e.agentId, r)
+    return r
   })
 
   // Der Torwächter. Fail-open: Fehler, Timeout, ungültiges JSON, abgelehntes ask lassen die Nachricht durch.
   on('prompt.submit', async ($, e, next) => {
-    // Warteschlange (Ausbau 0.24.0, Variante B): eine Nachricht während der Arbeit, die ein eigener späterer Punkt ist, geht wie
-    // bisher sofort rein, mit einem Hinweis an Claude (`context`). Fail-open (E3): jeder Fehler lässt sie ohne Hinweis durch
-    try {
-      const q = await queueJudge($, e, next.signal)
-      // Präfix „danach:“/„later:“ wird vor dem Senden entfernt (Rewrite, types@2.1.319:9845-9847)
-      if (q.text !== undefined) e = { ...e, text: q.text }
-      if (q.later) e = { ...e, context: [...(e.context ?? []), t().q.context] }
-    } catch {
-      // ohne Hinweis
-    }
     // Ausbau 0.24.0: ohne den `<system-reminder>`-Vorspann der Desktop-App (Probe P1); gesendet wird weiter `e` unverändert
     const typed = stripLeadReminders(e.text)
-    // Gespeicherte Prompts (Nachtrag 0.21.0): merken und erkennen im Hintergrund, die Nachricht wartet nie darauf. Ein wartendes
-    // Angebot bindet sich an die nächste eigene Nachricht
+    // Nachtrag 0.33.0 C: Wer die nächste Runde beginnt; eine Nachricht in eine laufende Runde (`turnId`) beginnt keine
     try {
-      void rememberPrompt($, typed, e.origin.kind).catch(() => {})
-      if (offerWait && !offerWait.forText && e.origin.kind !== 'plugin' && !typed.trim().startsWith('/')) offerWait.forText = typed
+      // Review 0.33.0 K1: sidekicks eigene `asUser`-Nachrichten (z. B. die Übergabe) folgen einem Klick und gelten hier als eigene
+      const o = e.origin
+      if (!e.turnId) turnOwnStart = o.kind === 'plugin' ? o.name === 'sidekick' && o.asUser === true : await isOwn($, o.kind)
     } catch {
-      // Beiwerk
+      turnOwnStart = false
     }
     // Ein getippter Wartungs-Befehl gilt als erledigt; im Hintergrund, die Nachricht geht unverändert weiter (SPEC Nachtrag 0.2.0)
     try {
@@ -4385,23 +3423,8 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     } catch {
       // Beiwerk
     }
-    // „Gut zu wissen“: eine eigene Nachricht lässt einen nicht erklärten Hinweis altern (Nachtrag 0.13.0, Verhalten 7)
-    try {
-      await noteAfterOwn($, typed, e.origin.kind)
-    } catch {
-      // Beiwerk
-    }
     // Modell-Tipp (Ausbau 0.18.0, Gegenprobe): Nach einem getippten `/model` prüft der nächste Schritt, ob es zurück auf Opus/Fable ging
     try {
-      // Korrektur-Schleife (Ausbau 0.19.0): `/rewind` beendet die Serie (`/clear` beginnt ohnehin eine neue Session). Für `/compact` kam
-      // in S2 kein `prompt.submit`; dort beendet `session.compact` die Serie, der Zweig ist nur die Absicherung (Review 0.19.0 K6)
-      if (/^\/(rewind|compact)(\s|$)/i.test(typed.trim())) {
-        await bindSession($)
-        if (ses.korr || ses.nudged) {
-          endSeries()
-          saveSes($, await $.clock.now())
-        }
-      }
       if (/^\/model(\s|$)/i.test(typed.trim())) {
         await bindSession($)
         if (tip && !tip.ended && tip.way === 'chat') {
@@ -4510,8 +3533,8 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
       }
       return null
     }
-    // Korrektur-Schleife und Zusammenfassungs-Frage (Ausbau 0.19.0) brauchen keinen Auslöser der Prüfung: dann mit den Fakten ohne Urteil
-    let c = g.c ?? (g.loop || g.compact ? (g.mini ?? null) : null)
+    // Die Zusammenfassungs-Frage (Ausbau 0.19.0) braucht keinen Auslöser der Prüfung: dann mit den Fakten ohne Urteil
+    let c = g.c ?? (g.compact ? (g.mini ?? null) : null)
     if (!c) {
       buddy($, null)
       const k = await viaCatalog()
@@ -4529,58 +3552,6 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
       // Schätzung mit Standard
     }
     let d = dialog(c, resendable, base)
-    // Vorrang (Verhalten 2): falscher Chat > Kalt-Cache-Frage > Korrektur-Schleife > übrige Hinweise. Bei der Kalt-Cache-Frage steht
-    // der Satz zur Schleife darin, kein zweiter Dialog; ihre Übergabe bekommt dann „Was nicht funktioniert hat“
-    if (g.loop && d?.art !== 'falscher_chat') {
-      if (d && c.trigger === 'c') {
-        const how = t().howNext
-        d = { ...d, question: d.question.endsWith(how) ? `${d.question.slice(0, -how.length)}${t().loopCold}\n\n${how}` : `${d.question}\n\n${t().loopCold}` }
-        c = { ...c, grund: 'schleife' }
-        ses.korrAsked = true
-        saveSes($, now)
-      } else {
-        keepWartung($, g.w, now)
-        // Ausbau 0.28.0 (E4): systematic-debugging statt Denkanstoß, wenn die Korrektur sein Stichwort trifft. Fehler → ohne Skill
-        let loopCat: { c: CatalogEntry; cmd: string } | null = null
-        try {
-          // Ausbau 0.31.0 (E2): nur mit installiertem Original, das dann mit der Nachricht startet; mit Anhang oder @datei nicht (Weg A)
-          if (cfg.catalog !== false && settings.level === 'guide' && resendable) {
-            const cmds = await loadBase($, now).then((b) => b.cmds, () => [])
-            loopCat = loopSkill(typed, { cmds, muted: await loadMuted($), offered: ses.catOffered })
-          }
-        } catch {
-          loopCat = null
-        }
-        let ch: LoopChoice = 'send'
-        try {
-          ch = await askLoop($, c, resendable, base, now, loopCat)
-        } catch {
-          ch = 'send'
-        }
-        if (ch === 'new' && resendable) {
-          const check: Check = { ...c, grund: 'schleife' }
-          const text = typed
-          later($, 300, () => {
-            runHandoff($, text, check, false).catch((err) => $.ui.toast(t().newChatFailed(msg(err), cut(text, 300)), { timeoutMs: 30000 }))
-          })
-          return { drop: t().dropStarting(false, cut(typed, 3000)) }
-        }
-        if (ch === 'nudge') {
-          // Der Nutzer sieht den Denkanstoß nicht, Claude liest ihn (types:9771-9775); die Gegenprobe zählt die nächste Nachricht
-          ses.nudged = true
-          saveSes($, now)
-          if (loopCat) {
-            // Ausbau 0.31.0 (E2): die Nachricht anhalten und das Original mit ihr starten (`$.command.run` nimmt keinen `context` mit,
-            // der Denkanstoß entfällt; der Skill ist der stärkere). Weg A wie im Katalog (`runOriginal`)
-            bookDay($, now, (d) => countCatalog(d, 'mitSkill'))
-            runOriginal($, loopCat.cmd, typed)
-            return { drop: t().cat.dropRun(loopCat.cmd) }
-          }
-          return go({ ...e, context: [...(e.context ?? []), t().nudge] })
-        }
-        return go(e)
-      }
-    }
     // Zusammenfassungs-Zähler (Verhalten 3): die vorhandene Neuer-Chat-Frage mit Grund „verdichtet“, nur ohne andere Rückfrage. Die
     // Kosten rechnen mit dem aktuellen Kontext (`c.ctx` nach der Compaction). Die Marke gilt bis zur Antwort
     if (!d && g.compact && resendable) {
@@ -4611,12 +3582,13 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
       const zeile = v && v.urteil !== 'durch' && v.art !== 'neuer_chat' ? shownLine(v) : ''
       if (v && zeile) {
         // Zeile unter dieser Nachricht (Verhalten 5); bei einem „anhalten“ ohne mögliche Aktion ebenso
-        // Button für den Skill-Hinweis (Name gegen die Skill-Liste geprüft, Review 0.7.0 S3) und, seit 0.8.1, für jeden Befehl im
-        // Satz, den die Befehlsliste dieser Session kennt (Sonnet schrieb „bald /uebergabe … erwägen“ als Art „sonstiges“)
-        const hit = lineCommand(zeile, v.art === 'skill' ? v.skill : '', baseCache?.cmds ?? [])
-        const line = hit?.line ?? (v.skill && zeile.includes(v.skill) ? hintLine(zeile, v.skill) : zeile)
+        // Button für einen Befehl im Satz (0.8.1), den die Befehlsliste dieser Session kennt (Sonnet schrieb „bald /uebergabe … erwägen“ als Art „sonstiges“)
+        // Selbst laden (0.35.0): Nach Reload oder Resume füllt sonst nichts den Zwischenspeicher. Ohne Liste: Zeile ohne Button (fail-open)
+        const cmds = await loadBase($, now).then((b) => b.cmds, () => [])
+        const hit = lineCommand(zeile, cmds)
+        const line = hit?.line ?? zeile
         pending = { text: typed, line, ...(hit ? { cmd: hit.cmd } : {}) }
-        ses.open = { art: v.art, skill: v.skill, ctx: c.ctx }
+        ses.open = { art: v.art, ctx: c.ctx }
         ses.last = { line, art: v.art, at: now }
         // Der Hinweis der Prüfung hat Vorrang; der Wartungs-Hinweis wartet auf die nächste Nachricht ohne Zeile (Nachtrag 0.12.0)
         if (g.w) ses.wartungOffen = offenOf(g.w, now)
@@ -4692,7 +3664,7 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     return go(e)
   })
 
-  // Skill-Nutzung zählen; ein vorgeschlagener Skill gilt dann als angenommen
+  // Skill-Nutzung zählen (/savings, Wartungs-Regel für ungenutzte Skills)
   on('skill.prompt', async ($, e, next) => {
     try {
       noteDone($, doneFromSkill(e.skill, e.text))
@@ -4704,16 +3676,9 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     try {
       await bindSession($)
       const now = await $.clock.now()
-      const o = ses.open
-      const hit = o?.art === 'skill' && (o.skill === e.skill || e.skill.endsWith(`:${o.skill}`) || o.skill.endsWith(`:${e.skill}`))
       bookDay($, now, (d) => {
         d.skills[e.skill] = (d.skills[e.skill] ?? 0) + 1
-        if (hit) countHint(d, 'skill', 'angenommen')
       })
-      if (hit) {
-        ses.open = null
-        saveSes($, now)
-      }
     } catch {
       // Beiwerk
     }
@@ -4743,25 +3708,10 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
         ses.hints = [...ses.hints, hit].slice(-30)
         saveSes($, await $.clock.now())
       }
-      // Gespeicherte Prompts (Nachtrag 0.21.0): welche eigene Nachricht welche ID hat (das Angebot kommt erst nach dem Senden),
-      // und ein wartendes Angebot unter der nächsten eigenen Nachricht ohne eigene Zeile
-      if (own && shown) {
-        if (!ownRendered.some((r) => r.id === e.requestId)) ownRendered = [...ownRendered, { id: e.requestId, text: shown }].slice(-12)
-        // Hat diese Nachricht schon eine Zeile der Prüfung, wartet das Angebot auf die nächste
-        if (hit && offerWait?.forText && offerWait.forText.trim() === shown && !hit.offer) offerWait.forText = undefined
-        if (!hit && offerWait?.forText && offerWait.forText.trim() === shown) {
-          hit = { id: e.requestId, line: t().pr.offerLine(offerWait.name), offer: { name: offerWait.name, text: offerWait.text, ids: offerWait.ids } }
-          offerWait = null
-          ses.hints = [...ses.hints, hit].slice(-30)
-          saveSes($, await $.clock.now())
-        }
-      }
       called = true
       if (!hit) return next(e)
       // Andere Oberflächen: nur Text (Farbe und Rahmen sind dort nicht belegt)
       if (e.surface !== 'terminal' && e.surface !== 'desktop') {
-        // Ohne Knöpfe: das Angebot mit dem Befehl, der dasselbe tut
-        if (hit.offer && !hit.offerDone) return next({ ...e, props: { ...e.props, text: `${e.props.text}\n\n· sidekick: ${hit.line} /deck save ${hit.offer.name} ${hit.offer.text}` } })
         const sent = hit.sent ? t().sentPlain(hit.sent) : ''
         const why = hit.wid && hit.why ? `\n\n${hit.why}` : ''
         return next({ ...e, props: { ...e.props, text: `${e.props.text}\n\n· sidekick: ${hit.line}${sent}${why}` } })
@@ -4776,16 +3726,7 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
       const x = t()
       // Ein Button trägt eine Funktion und ist darum keine reine Daten-Zeichnung: über $.ui.resolve (Test: „not plain data“)
       const Button = (p: { key: string; label: string; onPress: (press: UiPressArgument) => void }) => $.ui.resolve(e).Button(p) as RenderNode
-      if (hit.offer) {
-        // Angebot (Nachtrag 0.21.0): Speichern zuerst, dann Nein; danach nur noch, was daraus wurde
-        const of = hit.offer
-        if (hit.offerDone) line.push(el('Text', { dimColor: true }, [`  ${hit.offerDone === 'saved' ? x.pr.offerSaved(of.name) : x.pr.offerDeclined}`]))
-        else if (pressing.has(id)) line.push(el('Text', { dimColor: true }, [`  ${x.btnBusy}`]))
-        else {
-          line.push(Button({ key: 'sidekick-offer-save', label: x.pr.offerSave, onPress: () => void answerOffer($, id, true) }))
-          line.push(Button({ key: 'sidekick-offer-no', label: x.pr.offerNo, onPress: () => void answerOffer($, id, false) }))
-        }
-      } else if (hit.wid || hit.cat) {
+      if (hit.wid || hit.cat) {
         // Wartungszeile (Ausbau 0.16.0): Befehl ins Eingabefeld (Desktop: kopieren), „?“ klappt die Erklärung auf. Seit 0.25.0 auch die
         // Zeile des Skill-Katalogs; eine Zeile ohne `/` (z. B. `uv tool install …`) gehört in eine Shell und wird immer kopiert
         if (cmd && hit.filled) line.push(el('Text', { dimColor: true }, [`  ${x.btnFilled}`]))
@@ -4817,14 +3758,14 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
         }
       } else if (cmd && hit.ran) line.push(el('Text', { dimColor: true }, [`  ${x.btnRan}`]))
       else if (cmd && pressing.has(id)) line.push(el('Text', { dimColor: true }, [`  ${x.btnBusy}`]))
-      // Button für den Befehl der Zeile (Skill-Hinweis der Prüfung): führt ihn direkt aus (0.8.1)
+      // Button für den Befehl der Zeile (Hinweis der Prüfung): führt ihn direkt aus (0.8.1)
       else if (cmd) line.push(Button({ key: 'sidekick-use', label: x.btnRun(cmd), onPress: () => void useHint($, id) }))
       const kids: RenderNode[] = [el('Box', { key: 'sidekick-line', flexDirection: 'row', flexWrap: 'wrap', columnGap: 1 }, line)]
-      if (hit.offer && !hit.offerDone) kids.push(el('Box', { key: 'sidekick-offer-text', paddingLeft: 2 }, [el('Text', { dimColor: true }, [`„${preview(hit.offer.text, 80)}“`])]))
       if (hit.wid && hit.why) {
         if (e.surface === 'terminal') kids.push(el('Box', { key: 'sidekick-why-text', paddingLeft: 2 }, [el('Text', { dimColor: true }, [hit.why])]))
         else if (whyOpen.has(id)) {
-          const frame = { key: 'sidekick-why-text', flexDirection: 'column', borderStyle: 'round', borderColor: ACCENT, paddingX: 1 }
+          // 0.33.0 B (Wunsch Fynn): ein kleiner Abstand zur Knopfzeile; `xs` ist im Desktop eine eigene Stufe, im Terminal 0 (types:16531-16537)
+          const frame = { key: 'sidekick-why-text', flexDirection: 'column', borderStyle: 'round', borderColor: ACCENT, paddingX: 1, marginTop: 'xs' }
           kids.push(el('Box', frame, [el('Text', {}, [hit.why])]))
         }
       }
@@ -4843,51 +3784,15 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     }
   })
 
-  // Während „Neuer Chat“ läuft: kleine blaue Box über dem Prompt (sonst nichts Sichtbares, während das Modell
-  // die Übergabe schreibt). Seit 0.13.0 außerdem „Gut zu wissen“: der Hinweis auf derselben Ebene; die Übergabe-Box hat Vorrang.
+  // Während „Neuer Chat“ läuft: kleine blaue Box über dem Prompt (sonst nichts Sichtbares, während das Modell die Übergabe schreibt).
+  // Seit 0.35.0 die einzige Zeile von sidekick im Band („Gut zu wissen“ und der Vorschlag vor Cache-Ablauf entfielen).
   // Band 2 (0.26.0, ab Claude Code 2.1.323): sidekick zeichnet nur seine eigene Zeile (en/interface.md:200-204, docs/BAND.md); nichts
-  // zu zeigen heißt `next(e)` = keine Zeile. Das Band ordnet der AbovePromptList-Hook unten (band.ts). Seit 0.29.0 wieder die oberste
-  // Ebene `layer:50:sidekick` mit blauem Streifen im Desktop (0.28.1 stand sie als Fuß unten); die Knöpfe zeichnet prompt-deck.
-  // quick-replies blendet sich während der Übergabe selbst aus (`sidekick.status.handoff`), sidekick filtert nichts mehr heraus.
+  // zu zeigen heißt `next(e)` = keine Zeile. Das Band ordnet der AbovePromptList-Hook unten (band.ts), oberste Ebene
+  // `layer:50:sidekick` mit blauem Streifen im Desktop. quick-replies blendet sich während der Übergabe selbst aus.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if ((e.surface !== 'terminal' && e.surface !== 'desktop') || e.props.hasSurvey) return next(e)
     const step = busy
-    let note: Note | null = null
-    // Nur mit eingeschaltetem „Gut zu wissen“ die Session binden (jede Zeichnung des Bands läuft hier durch)
-    if (!step && settings.notes && settings.level !== 'off') {
-      try {
-        await bindSession($)
-        note = ses.note
-      } catch {
-        note = null
-      }
-    }
-    // Vorschlag kurz vor Ablauf (Ausbau 0.22.0): steht, bis er ausgeblendet wird; kein eigenes Neuzeichnen im Takt
-    const s = step ? null : sug
-    // Nachtrag 0.32.0: Knopf „Chat“ im Desktop auch rechts in der Knopfzeile eines Hinweises (Fynn, Probe 2026-11-17)
-    const chatOn = !!note && e.surface === 'desktop' && settings.level !== 'off'
-    if (!step && !note && !s) return next(e)
-    if (!step) {
-      try {
-        const ui = $.ui.resolve(e)
-        const chat = chatOn ? (ui.Button({ key: 'sidekick-note-chat', label: t().chatOpen, plain: true, onPress: () => void chatPress($) }) as RenderNode) : undefined
-        const views: RenderNode[] = []
-        if (note) {
-          const n = note
-          // Ziffern nur, solange Claude arbeitet: Danach löst eine allein getippte Ziffer im leeren Eingabefeld den Knopf aus
-          // (docs/raw/en/reference.md:320), etwa die Antwort „2“ auf „Variante 1 oder 2?“ (Review 0.13.0 K1). Und nur ohne Pille von
-          // quick-replies (BAND-SPEC-2 §5): gleiche Ziffern in zwei Zeilen lösen nichts aus (Probe §5)
-          const digits = e.props.isWorking && !(await qrShown($))
-          const open = noteOpen.has(n.shownAt)
-          const bg = open ? noteBg(e.surface, e.surface === 'terminal' ? await termTheme($) : undefined) : undefined
-          views.push(noteView(n, e.props.bodyColumns, digits, (p) => ui.Button(p) as RenderNode, (a) => void pressNote($, n.shownAt, a), open, bg, chat))
-        }
-        if (s) views.push(suggestView(s, e.props.bodyColumns, e.surface, (p) => ui.Button(p) as RenderNode, (a) => void pressSuggest($, a)))
-        return sidekickLayer(views, e.surface)
-      } catch {
-        return next(e)
-      }
-    }
+    if (!step) return next(e)
     try {
       const secs = Math.max(0, Math.round(((await $.clock.now()) - step.since) / 1000))
       // Eine Leerzeile Abstand unter der Box (wirkt sauberer; marginBottom wie unter der Hinweis-Zeile). Im Desktop nicht: Dort steht
@@ -4924,14 +3829,7 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     // `help` und `?` nur als einziges Wort (HELP-SPEC §2); `help foo` gilt als unbekannt
     if (isHelp(args)) return { text: await helpCommand($) }
     if (/^hints\b/i.test(args)) return { text: await hintsCommand($, args.slice(5)) }
-    if (/^notes\b/i.test(args)) return { text: await notesCommand($, args.slice(5)) }
     if (/^tips\b/i.test(args)) return { text: await tipsCommand($, args.slice(4)) }
-    if (/^loop\b/i.test(args)) return { text: await loopCommand($, args.slice(4)) }
-    // Gespeicherte Prompts und Knöpfe (Nachtrag 0.21.0, Ausbau 0.27.0): seit 0.29.0 in prompt-deck, eine Version lang ein Verweis
-    const moved = /^(save|prompts|forget|buttons)(\s|$)/i.exec(args)
-    if (moved) return { text: await movedCommand($, moved[1]!) }
-    // Warteschlange (Ausbau 0.24.0)
-    if (/^queue(\s|$)/i.test(args)) return { text: await queueCommand($, args.slice(5)) }
     // Skill-Katalog (Ausbau 0.25.0)
     if (/^catalog(\s|$)/i.test(args)) return { text: await catalogCommand($, args.slice(7)) }
     // sidekick-Chat im Seitenfenster (Ausbau 0.30.0)
@@ -5044,8 +3942,6 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     })
     return { text: x.starting }
   })
-
-  // `/p <name>` sendet seit 0.29.0 prompt-deck (ein Name kann nur einmal angemeldet werden, sidekick gibt ihn im selben Merge ab)
 
   on('command.run', { command: 'savings' }, async ($, e) => {
     // Nebenbefehl: keine eigene Tabelle, nur der Verweis (HELP-SPEC §2)

@@ -358,3 +358,26 @@ export function chatText(ans: ChatAnswer, o: { cmds: readonly Cmd[]; servers: re
   })
   return [ans.antwort, ...(rows.length ? ['', `**${o.head}**`, ...rows] : []), ...(ans.anChat ? ['', `**${o.draftHead}**`, '', ans.anChat] : [])].join('\n')
 }
+
+// ---------- Hintergrund der Entwurf-Box (Nachtrag 0.29.1; bis 0.34.0 in notes.ts, auch für die Erklärung von „Gut zu wissen“) ----------
+
+/**
+ * Hintergrund einer umrahmten Box. Desktop: sidekicks Blau halb durchsichtig, so liegt es auf dem hellen wie dem dunklen Hintergrund der
+ * App. Terminal: Ink deckt voll, deshalb eine feste Farbe nach der `theme`-Zeile von `$.config.list` (types@2.1.325:3355); bei `*-ansi`
+ * (nur 16 Farben), unbekanntem Theme oder ohne Zeile kein Hintergrund, dann bleibt der Rahmen.
+ */
+export const BOX_BG = {
+  /** sidekicks Blau `#6CB6FF` mit Deckkraft 0x14 (≈ 8 %); Ton „A zarter“, von Fynn gewählt am 2026-11-17. */
+  surface: '#6CB6FF14',
+  dark: '#172331',
+  light: '#EEF5FD',
+} as const
+
+/** Farbe für `backgroundColor`; `undefined` = keine. `theme`: Wert der `theme`-Zeile (nur Terminal gelesen). */
+export function boxBg(surface: string, theme: unknown): string | undefined {
+  if (surface !== 'terminal') return BOX_BG.surface
+  if (typeof theme !== 'string' || theme.includes('ansi')) return undefined
+  if (theme.startsWith('dark')) return BOX_BG.dark
+  if (theme.startsWith('light')) return BOX_BG.light
+  return undefined
+}

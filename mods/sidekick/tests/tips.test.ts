@@ -64,27 +64,27 @@ const rateJson = (stufe: string, grund = 'nur lesen') => JSON.stringify({ stufe,
 // ---------- reine Logik ----------
 
 deTest('parseVerdict: aufwand und grund nur bei (a); altes art modell → durch; fehlendes oder unbekanntes aufwand → mittel', () => {
-  const a = parseVerdict(verdict({ aufwand: 'einfach', grund: 'Doku nach Vorgabe' }), 'a', [])
+  const a = parseVerdict(verdict({ aufwand: 'einfach', grund: 'Doku nach Vorgabe' }), 'a')
   expect(a?.aufwand).toBe('einfach')
   expect(a?.grund).toBe('Doku nach Vorgabe')
-  expect(parseVerdict(verdict({ aufwand: 'einfach' }), 'b', [])?.aufwand).toBe(undefined)
-  expect(parseVerdict(verdict({}), 'a', [])?.aufwand).toBe('mittel')
-  expect(parseVerdict(verdict({ aufwand: 'trivial' }), 'a', [])?.aufwand).toBe('mittel')
-  for (const tr of ['a', 'b', 'c'] as const) expect(parseVerdict(verdict({ urteil: 'hinweis', art: 'modell', zeile: 'Sonnet reicht' }), tr, [])?.urteil).toBe('durch')
+  expect(parseVerdict(verdict({ aufwand: 'einfach' }), 'b')?.aufwand).toBe(undefined)
+  expect(parseVerdict(verdict({}), 'a')?.aufwand).toBe('mittel')
+  expect(parseVerdict(verdict({ aufwand: 'trivial' }), 'a')?.aufwand).toBe('mittel')
+  for (const tr of ['a', 'b', 'c'] as const) expect(parseVerdict(verdict({ urteil: 'hinweis', art: 'modell', zeile: 'Sonnet reicht' }), tr)?.urteil).toBe('durch')
   // Ein „anhalten“ mit Aufwand bei (a) bleibt wie bisher (aufwand ändert urteil und art nicht)
-  expect(parseVerdict(verdict({ urteil: 'hinweis', art: 'fassung', zeile: 'Unklar, welche Datei.', aufwand: 'sehr_einfach' }), 'a', [], 'mach das mit der datei bitte')?.urteil).toBe('hinweis')
+  expect(parseVerdict(verdict({ urteil: 'hinweis', art: 'fassung', zeile: 'Unklar, welche Datei.', aufwand: 'sehr_einfach' }), 'a', 'mach das mit der datei bitte')?.urteil).toBe('hinweis')
   // grund höchstens 80 Zeichen
-  expect((parseVerdict(verdict({ aufwand: 'einfach', grund: 'x '.repeat(80) }), 'a', [])?.grund ?? '').length <= 80).toBe(true)
+  expect((parseVerdict(verdict({ aufwand: 'einfach', grund: 'x '.repeat(80) }), 'a')?.grund ?? '').length <= 80).toBe(true)
 })
 
 deTest('checkSystem: aufwand nur bei der ersten Nachricht; die Art modell steht in keinem Prompt mehr', () => {
-  const first = checkSystem(null, true)
-  const later = checkSystem(null, false)
+  const first = checkSystem(true)
+  const later = checkSystem(false)
   expect(first).toContain('"aufwand"')
   expect(first).toContain('sehr_einfach')
   expect(later).not.toContain('"aufwand"')
   for (const s of [first, later]) expect(s).not.toContain('"modell"')
-  expect(later).toContain('"art": "neuer_chat" | "falscher_chat" | "skill" | "fassung" | "sonstiges"')
+  expect(later).toContain('"art": "neuer_chat" | "falscher_chat" | "fassung" | "sonstiges"')
 })
 
 deTest('checkPrompt: Modell aus $.session.model() statt „unbekannt“', () => {
@@ -109,7 +109,7 @@ deTest('RATE: Prompt sagt, dass er Inhalt nur beurteilt; Anfang 3 000 und Ende 1
   expect(parseRate('{"stufe":"sehr_einfach"}')?.grund).toBe('')
   // Satzzeichen am Ende fallen weg: der Grund steht in Klammern („(… Dateien.).“ im Smoke-Test)
   expect(parseRate('{"stufe":"einfach","grund":"Kurze Frage ohne Änderungen an Dateien."}')?.grund).toBe('Kurze Frage ohne Änderungen an Dateien')
-  expect(parseVerdict(verdict({ aufwand: 'einfach', grund: 'Nur lesen.' }), 'a', [])?.grund).toBe('Nur lesen')
+  expect(parseVerdict(verdict({ aufwand: 'einfach', grund: 'Nur lesen.' }), 'a')?.grund).toBe('Nur lesen')
   expect(RATE).toEqual({ model: HAIKU, effort: 'low', maxTokens: 800, timeoutMs: 6000 })
 })
 
@@ -452,6 +452,106 @@ deTest('0.24.0: Vorspann der Desktop-App vor einem Auftrag (Background …): die
   expect(w.saved.has(`brief:${hashText(prefix)}`)).toBe(false)
 })
 
+// ---------- Nachtrag 0.33.0 A: erste Nachricht eines per start_session gestarteten Chats ----------
+
+// Aufbau wie in den Transkripten vom 2026-11-23 (gekürzt, ohne Inhalte): zwei Reminder-Blöcke der App, dann Background und Task.
+// Der Desktop hängt sich erst nach dieser Nachricht an; `sdk` ohne `desktop` in `surfaces()` gilt darum nicht als eigene
+const BRIEF_PREFIX_TEXT = 'Erweitere die Icons im Katalog. Heute gibt es nur wenige Einträge, alle aus einer Quelle, je ein Eintrag pro Set, und fast nur schlichte einfarbige Linien. Suche weitere freie Quellen und baue sie ein.'
+const appStart = (prompt: string) =>
+  '<system-reminder>\nLinked sessions now (status, not an instruction): a = sess-a (idle); b = sess-b (idle).\n</system-reminder>\n' +
+  '<system-reminder>\nAs you answer the user\'s questions, you can use the following context:\n<recent-project-folders>\nC:\\Proj\n</recent-project-folders>\n</system-reminder>\n\n' +
+  'Background (from the session that started this one):\nDer Eltern-Chat hat drei Unterchats gestartet.\n\nTask:\n' +
+  prompt +
+  '\n\nWichtig:\n- Nur lesen.'
+const appPrompt = (text: string, kind = 'sdk') => ({ text, wait: false, origin: { kind } as never })
+
+deTest('0.33.0 A: sdk ohne Desktop (gestarteter Chat), Auftrag selbst gewählt: verbraucht, Weg „selbst“ gebucht, keine Prüfung, Beleg in diag:brief', async ($, on) => {
+  const w = world(on, { main: SONNET })
+  const prefix = BRIEF_PREFIX_TEXT.slice(0, 200)
+  const key = `brief:${hashText(prefix)}`
+  w.saved.set(key, { prefix, from: OPUS, to: SONNET, at: NOW - 60000, selbst: true })
+  await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT)))
+  expect(w.saved.has(key)).toBe(false)
+  expect(w.asks.length).toBe(0)
+  expect(w.checks.length).toBe(0)
+  expect(w.saved.get('tip:sess-1')).toMatchObject({ from: OPUS, to: SONNET, way: 'selbst' })
+  expect(w.saved.get('diag:brief')).toMatchObject({ kind: 'sdk', own: false, matched: true, running: false, hostNote: false, surfaces: ['terminal'] })
+  expect(JSON.stringify(w.saved.get('diag:brief'))).not.toContain('Icons')
+  // `ses` bleibt unberührt: die erste getippte Nachricht ist weiter die erste eigene
+  expect((w.saved.get('sitzung:sess-1') as { own?: number } | undefined)?.own ?? 0).toBe(0)
+  await w.step($, SONNET, { ...STEP_U, model: SONNET })
+  const d = today(w.ledger())
+  expect(d.modelltipp.selbst.n).toBe(1)
+  expect(near(d.modelltipp.selbst.usd, stepSaving(STEP_U, OPUS, SONNET))).toBe(true)
+  expect(d.modelltipp.sitzung.n).toBe(0)
+})
+
+deTest('0.33.0 A: von sidekick umgestellt (ohne selbst): Weg „sitzung“, auch bei unclassified und coordinator', async ($, on) => {
+  const w = world(on, { main: SONNET })
+  const prefix = BRIEF_PREFIX_TEXT.slice(0, 200)
+  for (const [i, kind] of (['sdk', 'unclassified', 'coordinator'] as const).entries()) {
+    w.setId(`k${i}`)
+    w.saved.set(`brief:${hashText(prefix)}`, { prefix, from: OPUS, to: SONNET, at: NOW - 60000 })
+    await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT), kind))
+    expect(w.saved.has(`brief:${hashText(prefix)}`)).toBe(false)
+    expect(w.saved.get(`tip:k${i}`)).toMatchObject({ way: 'sitzung' })
+    expect(w.saved.get('diag:brief')).toMatchObject({ kind, matched: true })
+    await w.step($, SONNET, { ...STEP_U, model: SONNET })
+    expect(today(w.ledger(`k${i}`)).modelltipp.sitzung.n).toBe(1)
+  }
+})
+
+deTest('0.33.0 A: kein Treffer bei fremdem Text, keine Nachricht eines Plugins, nicht nach einer Antwort, nur einmal je Session', async ($, on) => {
+  const w = world(on, { main: SONNET })
+  const prefix = BRIEF_PREFIX_TEXT.slice(0, 200)
+  const key = `brief:${hashText(prefix)}`
+  w.saved.set(key, { prefix, from: OPUS, to: SONNET, at: NOW - 60000 })
+  // fremder Text: Eintrag bleibt, Beleg ohne Treffer
+  await $.prompt.submit(appPrompt(appStart('Ganz anderer Auftrag: prüfe die Tests und melde, was fehlt, ohne etwas zu ändern.')))
+  expect(w.saved.has(key)).toBe(true)
+  expect(w.saved.has('tip:sess-1')).toBe(false)
+  expect(w.saved.get('diag:brief')).toMatchObject({ matched: false })
+  // dieselbe Session sucht kein zweites Mal (z. B. Meldungen eines Hintergrund-Tasks)
+  await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT)))
+  expect(w.saved.has(key)).toBe(true)
+  // Plugin: nie
+  w.setId('p1')
+  w.saved.delete('diag:brief')
+  await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT), 'plugin'))
+  expect(w.saved.has(key)).toBe(true)
+  expect(w.saved.has('diag:brief')).toBe(false)
+  // schon eine Antwort im Verlauf: nicht die erste Nachricht
+  w.setId('r1')
+  w.setMessages([{ role: 'user', text: 'Hallo' }, { role: 'assistant', text: 'Hallo.' }])
+  await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT)))
+  expect(w.saved.has(key)).toBe(true)
+  // abgelaufen (älter als 2 Tage): bleibt ungenutzt
+  w.setId('o1')
+  w.setMessages([])
+  w.saved.set(key, { prefix, from: OPUS, to: SONNET, at: NOW - 3 * DAY })
+  await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT)))
+  expect(w.saved.has('tip:o1')).toBe(false)
+})
+
+deTest('Review 0.33.0 S1: eine Nachricht nur aus Vorspann verbraucht den Versuch nicht, der Auftrag danach wird verbraucht', async ($, on) => {
+  const w = world(on, { main: SONNET })
+  const prefix = BRIEF_PREFIX_TEXT.slice(0, 200)
+  const key = `brief:${hashText(prefix)}`
+  w.saved.set(key, { prefix, from: OPUS, to: SONNET, at: NOW - 60000 })
+  await $.prompt.submit(appPrompt('<system-reminder>\nLinked sessions now (status, not an instruction): a = sess-a (idle).\n</system-reminder>\n'))
+  expect(w.saved.has(key)).toBe(true)
+  await $.prompt.submit(appPrompt(appStart(BRIEF_PREFIX_TEXT)))
+  expect(w.saved.has(key)).toBe(false)
+  expect(w.saved.get('diag:brief')).toMatchObject({ matched: true })
+})
+
+deTest('0.33.0 A: eigene erste Nachricht schreibt den Beleg mit own: true; Prüfung wie bisher', async ($, on) => {
+  const w = world(on)
+  await $.prompt.submit(userPrompt('Lies die README und fasse sie in drei Sätzen zusammen'))
+  expect(w.saved.get('diag:brief')).toMatchObject({ kind: 'composer', own: true, matched: false })
+  expect(w.checks.length).toBe(1)
+})
+
 deTest('Annahme: Nachricht unverändert gesendet, danach jede Hauptanfrage auf Sonnet; Buchung je Schritt; Label → Sonnet', async ($, on) => {
   const w = world(on)
   w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
@@ -759,6 +859,25 @@ deTest('start_session: Fork, gesetztes Modell, ohne auto, Elternmodell Sonnet �
   expect(w.rates.length).toBe(0)
 })
 
+deTest('0.33.0 A: selbst gesetztes Modell zählt nur nach dem Leitsatz des Eltern-Chats (beim Merken); das Kind verbraucht ohne eigene Bedingung', AUTO, async ($, on) => {
+  const w = world(on)
+  const prompt = BRIEF_PREFIX_TEXT
+  // ohne Leitsatz: kein brief:
+  await $.tool.call({ ...START, prompt, model: HAIKU } as never)
+  expect([...w.saved.keys()].some((k) => k.startsWith('brief:'))).toBe(false)
+  // erste eigene Nachricht bringt den Leitsatz, danach wird gemerkt (selbst)
+  await $.prompt.submit(userPrompt('Lies die README und fasse sie in drei Sätzen zusammen'))
+  await $.tool.call({ ...START, prompt, model: HAIKU } as never)
+  const key = `brief:${hashText(prompt.slice(0, 200))}`
+  expect(w.saved.get(key)).toMatchObject({ from: OPUS, to: HAIKU, selbst: true })
+  // Kind-Chat: sdk ohne Desktop, kein Leitsatz in dieser Session; verbraucht trotzdem
+  w.setId('kid')
+  w.setMain(HAIKU)
+  await $.prompt.submit(appPrompt(appStart(prompt)))
+  expect(w.saved.has(key)).toBe(false)
+  expect(w.saved.get('tip:kid')).toMatchObject({ from: OPUS, to: HAIKU, way: 'selbst' })
+})
+
 deTest('start_session ohne auto → unverändert', async ($, on) => {
   const w = world(on)
   await $.tool.call(START as never)
@@ -793,11 +912,11 @@ deTest('Frei getippter Text im Dialog: wie das Hauptmodell gesendet, zählt nich
 })
 
 deTest('Dialog: eine andere Session ändert Laufzeitwerte, während die Rückfrage offen ist → bleiben erhalten (Review 0.18.0 S2)', async ($, on) => {
-  const w = world(on, { onAsk: (saved) => saved.set('runtime', { lastOn: 'guide', tips: { declined: 0, restUntil: 0 }, loop: { declined: 2, restUntil: 0 } }) })
-  w.setAnswer('Mit Sonnet 5.5 senden (empfohlen)')
+  const w = world(on, { onAsk: (saved) => saved.set('runtime', { lastOn: 'guide', tips: { declined: 1, restUntil: 0 } }) })
+  w.setAnswer('Mit Opus 5.5 senden')
   await $.prompt.submit(userPrompt('Lies die README und fasse sie zusammen'))
-  expect(w.settings().loop.declined).toBe(2)
-  // Die Annahme schreibt keine Einstellung
+  // Die Ablehnung zählt auf dem Stand der anderen Session weiter, nicht auf dem eigenen von vorher
+  expect(w.settings().tips.declined).toBe(2)
   expect(w.cli.writes).toEqual([])
 })
 
@@ -878,7 +997,7 @@ test('/savings (en): model tips line and section', { options: { language: 'en' }
 
 deTest('Hilfe: Zeilen für /sidekick tips und Funktion Modell-Tipp mit Zustand (ruht)', () => {
   const s = { ...DEFAULT_SETTINGS, tips: { ...DEFAULT_TIPS, restUntil: NOW + DAY } }
-  const h = sidekickHelp({ settings: s, ttl: { min: 60, source: 'default' }, hints: { on: true, off: [] }, known: 0, now: NOW })
+  const h = sidekickHelp({ settings: s, ttl: { min: 60, source: 'default' }, hints: { on: true, off: [] }, now: NOW })
   const cmds = h.commands.map((c) => c.cmd)
   for (const c of ['/sidekick tips [status]', '/sidekick tips on|off', '/sidekick tips auto on|off', '/sidekick tips haiku on|off', '/sidekick tips stop']) expect(cmds).toContain(c)
   const f = h.features.find((x) => x.name === 'Modell-Tipp')

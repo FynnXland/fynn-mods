@@ -30,6 +30,7 @@ import {
   skillContext,
   yieldedTo,
 } from '../hooks/catalog.js'
+import { parseVerdict } from '../hooks/logic.js'
 import { cliStubs, written } from './cli.js'
 
 const NOW = new Date(2026, 10, 9, 10, 0, 0).getTime()
@@ -292,7 +293,7 @@ deTest('Bilanz: Rolle katalog in /savings detail mit Feldern; alte Tage ohne Fel
 })
 
 deTest('Hilfe: /sidekick catalog, on|off, mute; Funktion und Einstellung Skill-Katalog; en/de gleiche Schlüssel', () => {
-  const f = { settings: DEFAULT_SETTINGS, ttl: { min: 5, source: 'default' as const }, hints: { on: true, off: [] }, known: 0, now: NOW, cfg: { catalog: false } }
+  const f = { settings: DEFAULT_SETTINGS, ttl: { min: 5, source: 'default' as const }, hints: { on: true, off: [] }, now: NOW, cfg: { catalog: false } }
   const h = sidekickHelp(f)
   const cmds = h.commands.map((c) => c.cmd)
   for (const c of ['/sidekick catalog', '/sidekick catalog on|off', '/sidekick catalog mute|unmute <id>']) expect(cmds).toContain(c)
@@ -944,4 +945,16 @@ deTest('Review 0.28.0 K5: Terminal zeigt „zurückgestellt: /mod-debug“', asy
   const ui = await $.ui.mount({ plugin: 'sidekick', component: 'CommandOutput', surface: 'terminal', props: { command: 'sidekick', args: 'catalog', text: md, isErrored: false } } as never)
   expect(JSON.stringify(await ui.find({ key: 'sidekick-cat-sp-debug' }))).toContain('zurückgestellt: /mod-debug')
   await ui.unmount()
+})
+
+test('0.35.1: Haiku nennt den Namen statt der ID, beides, oder schließt das Objekt zu früh → trotzdem gelesen', () => {
+  const ids = ['emil-apple', 'sp-debug']
+  expect(parseCatalog({ id: 'apple-design', sicher: 0.8 }, ids)?.id).toBe('emil-apple')
+  expect(parseCatalog({ id: 'emil-apple:apple-design', sicher: 0.8 }, ids)?.id).toBe('emil-apple')
+  // nur unter den Kandidaten, nie ein anderer Katalog-Eintrag
+  expect(parseCatalog({ id: 'grilling', sicher: 0.8 }, ids)).toBe(null)
+  expect(parseCatalog({ id: '', sicher: 0.8 }, ids)).toBe(null)
+  const early = '{"urteil":"hinweis","art":"fassung","zeile":"Es fehlt etwas.","fassung":"","kurzfassung":"k"},"katalog":{"id":"sp-debug","sicher":0.9,"grund":"g"}}'
+  expect(catalogFromCheck(early, ids)).toEqual({ id: 'sp-debug', sicher: 0.9, grund: 'g' })
+  expect(parseVerdict(early, 'b')?.zeile).toBe('Es fehlt etwas.')
 })

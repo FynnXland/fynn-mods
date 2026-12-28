@@ -193,7 +193,7 @@ export function savedState(list: readonly Saved[]): { items: { name: string; wor
 export type ButtonFacts = {
   cfg: Readonly<Record<string, unknown>>
   /** `sidekick.status`, wie zuletzt gelesen; undefined: sidekick fehlt oder schrieb noch nichts. */
-  sidekick: { level?: string; later?: boolean; laterUsed?: number } | null | undefined
+  sidekick: { level?: string } | null | undefined
   saved: readonly Saved[]
 }
 
@@ -204,18 +204,6 @@ export type ButtonKind = { id: string; field: string; title: Readonly<Record<Lan
 export const switchOn = (f: ButtonFacts, field: string) => f.cfg[field] !== false
 
 export const BUTTON_KINDS: readonly ButtonKind[] = [
-  {
-    // sidekick Ausbau 0.24.0: nur während eines Zugs; ob er gilt, sagt sidekick über `sidekick.status.later` (SPEC „Absprachen“)
-    id: 'later',
-    field: 'laterButton',
-    title: { en: 'Later', de: 'Danach' },
-    state: (f) => {
-      const x = t().bt
-      if (!f.sidekick) return x.laterNoSidekick
-      if (f.sidekick.level !== 'guide') return x.laterNotGuide
-      return x.laterOn
-    },
-  },
   {
     id: 'prompts',
     field: 'promptButtons',
@@ -231,11 +219,6 @@ export const kindTitle = (k: ButtonKind) => k.title[lang()]
 export function shownPrompts(f: ButtonFacts): string[] {
   if (!switchOn(f, 'promptButtons')) return []
   return buttonNames(f.saved)
-}
-
-/** Darf „Danach“ jetzt stehen: sidekick meldet `later` (Zug läuft, Begleiter, `queue` an) und `laterButton` ist an. */
-export function laterAllowed(f: ButtonFacts): boolean {
-  return f.sidekick?.later === true && switchOn(f, 'laterButton')
 }
 
 /** Eine Zeile von `/deck buttons`. `on`: der Schalter dieser Zeile; bei Prompts ist `id` der Name. */

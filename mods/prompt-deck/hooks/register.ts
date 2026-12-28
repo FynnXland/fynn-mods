@@ -22,7 +22,6 @@ import {
   freeName,
   kindTitle,
   lastOwnText,
-  laterAllowed,
   listMarkdown,
   normName,
   pHint,
@@ -62,11 +61,6 @@ const sendingNames = new Set<string>()
 let working = false
 /** `sidekick.status`, wie zuletzt beim Zeichnen gelesen (für `/deck buttons` und die Hilfe). */
 let skStatus: ButtonFacts['sidekick'] = undefined
-/** Knopf „Danach“ geklickt: Zeitpunkt des Klicks, sonst null. Zustand aus dem Speicher (sidekick Patch 0.25.1), `$.state` für sidekick. */
-let laterAt: number | null = null
-let clearing = false
-/** Erste Zeichnung seit dem Laden der Mod (Review S2). */
-let fresh = true
 let chain: Promise<unknown> = Promise.resolve()
 let savedLast: string | undefined = undefined
 
@@ -195,50 +189,7 @@ async function pressPrompt($: EngineInterface, name: string) {
   }
 }
 
-// ---------- Knopf „Danach“ ----------
-
-/** `prompt-deck.later` schreiben: armiert mit Zeitpunkt oder `null`. */
-function writeLater($: EngineInterface, at: number | null) {
-  try {
-    $.state.set({ plugin: 'prompt-deck', key: 'later' }, at === null ? null : { armed: true, at }).catch(() => {})
-  } catch {
-    // sidekick sieht die Markierung dann nicht
-  }
-}
-
-/** Klick auf „Danach“: an oder zurück (sidekick 0.24.0/0.24.2). Danach einmal neu zeichnen (0.24.2: wie die Desktop-Probe `btn-probe`). */
-async function pressLater($: EngineInterface) {
-  if (!laterAllowed(facts())) return
-  if (laterAt === null) laterAt = await $.clock.now()
-  else laterAt = null
-  writeLater($, laterAt)
-  try {
-    $.ui.invalidate('ui.render')
-  } catch {
-    // das Abo von `prompt-deck.later` zeichnet ohnehin neu
-  }
-}
-
-/**
- * Fällt `sidekick.status.later` weg (Zug vorbei, Stufe, `queue` aus) oder hat sidekick die Markierung verbraucht (`laterUsed`), gilt sie
- * nicht mehr (SPEC „Absprachen“). Beim Zeichnen wird nichts geschrieben (ui.render darf $.state nur lesen, „Refused while a ui.render hook draws“, types:3632-3634):
- * das Löschen läuft über einen Timer danach.
- */
-function dropLater($: EngineInterface) {
-  laterAt = null
-  if (clearing) return
-  clearing = true
-  try {
-    later($, 50, () => {
-      clearing = false
-      if (laterAt === null) writeLater($, null)
-    })
-  } catch {
-    clearing = false
-  }
-}
-
-/** Die Knöpfe der Zeile: „Danach“ (wenn erlaubt) und bis zu 4 Prompt-Knöpfe, je mit festem `key`. */
+/** Die Knöpfe der Zeile: bis zu 4 Prompt-Knöpfe, je mit festem `key`. */
 async function rowButtons($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0]): Promise<RenderNode[]> {
   // Abo: Lesen in ui.render zeichnet bei jedem Schreiben neu (docs/BAND-PROBE-2.1.325.md §4, types:3654-3659)
   try {
@@ -247,25 +198,9 @@ async function rowButtons($: EngineInterface, e: Parameters<EngineInterface['ui'
   } catch {
     skStatus = undefined
   }
-  let stateAt: number | null = null
-  try {
-    const { value } = await $.state.get({ plugin: 'prompt-deck', key: 'later' })
-    stateAt = value?.armed === true && typeof value.at === 'number' ? value.at : null
-  } catch {
-    stateAt = null
-  }
-  const f = facts()
-  const allowed = laterAllowed(f)
-  // Nach einem Neuladen mitten im Zug ist der Speicher leer, der Wert in $.state überlebt (types:3629-3630): übernehmen (Review S2)
-  // Nur bei der ersten Zeichnung nach dem Laden: später kann ein Lesen noch den alten Stand liefern (sidekick Patch 0.25.1)
-  if (fresh && allowed && laterAt === null && stateAt !== null && stateAt !== skStatus?.laterUsed) laterAt = stateAt
-  fresh = false
-  if (!allowed && (laterAt !== null || stateAt !== null)) dropLater($)
-  else if (laterAt !== null && skStatus?.laterUsed === laterAt) dropLater($)
   const ui = $.ui.resolve(e)
-  const names = shownPrompts(f)
-  const first = allowed ? [ui.Button({ key: 'prompt-deck-later', label: t().q.btn(laterAt !== null), onPress: () => void pressLater($) }) as RenderNode] : []
-  return [...first, ...names.map((n) => ui.Button({ key: `prompt-deck-p-${n}`, label: buttonLabel(n), dimColor: true, onPress: () => void pressPrompt($, n) }) as RenderNode)]
+  const names = shownPrompts(facts())
+  return names.map((n) => ui.Button({ key: `prompt-deck-p-${n}`, label: buttonLabel(n), dimColor: true, onPress: () => void pressPrompt($, n) }) as RenderNode)
 }
 
 // ---------- Einstellungen ----------
@@ -385,7 +320,7 @@ async function showCommand($: EngineInterface, raw: string): Promise<string> {
 
 type BtnTarget = { kind: 'switch'; k: ButtonKind } | { kind: 'prompt'; name: string }
 
-/** Titel einer Knopfart wie auf der Einstellungsseite („Danach-Knopf“). */
+/** Titel einer Knopfart wie auf der Einstellungsseite („Prompt-Knöpfe“). */
 const switchTitle = (k: ButtonKind) => (t().help.settings as Readonly<Record<string, string>>)[k.field] ?? kindTitle(k)
 
 /** Einen Schalter umlegen; zurück kommt der Text für Befehl bzw. Toast. */
@@ -400,21 +335,16 @@ async function applyButton($: EngineInterface, tg: BtnTarget, want: boolean): Pr
   if (switchOn(facts(), tg.k.field) === want) return x.already(title, want)
   const w = await writeCfg($, { [tg.k.field]: want })
   if (!w.ok) return writeNote(w, lang())
-  // Ohne Knopf verfällt auch eine Markierung dieser Runde (sidekick 0.27.0 Abweichung 1)
-  if (tg.k.id === 'later' && !want && laterAt !== null) {
-    laterAt = null
-    writeLater($, null)
-  }
   try {
     $.ui.invalidate('ui.render')
   } catch {
     // nach einem Neuladen (Weg 1) zeichnet die neue Instanz
   }
-  const hint = tg.k.id === 'later' ? (want && !laterAllowed(facts()) ? x.laterHint : '') : tg.k.id === 'prompts' ? x.promptsHint(want) : ''
+  const hint = tg.k.id === 'prompts' ? x.promptsHint(want) : ''
   return [[x.set(title, want), hint].filter(Boolean).join(' '), writeNote(w, lang())].filter(Boolean).join('\n')
 }
 
-/** `/deck buttons [later|prompts|<name> on|off]`. */
+/** `/deck buttons [prompts|<name> on|off]`. */
 async function buttonsCommand($: EngineInterface, rest: string): Promise<string> {
   const x = t().bt
   await loadSaved($)
@@ -461,7 +391,7 @@ async function helpCommand($: EngineInterface): Promise<string> {
       { cmd: '/deck <name> on|off', does: x.button },
       { cmd: '/deck forget <name>', does: x.forget },
       { cmd: '/deck buttons', does: x.bList },
-      { cmd: '/deck buttons later|prompts|<name> on|off', does: x.bSet },
+      { cmd: '/deck buttons prompts|<name> on|off', does: x.bSet },
       { cmd: '/p <name>', does: x.run },
       languageHelp(DECK_CMD, L),
       { cmd: '/deck help', does: x.help },
@@ -469,13 +399,11 @@ async function helpCommand($: EngineInterface): Promise<string> {
     notes: [x.aliases],
     controls: [
       { cmd: x.cPromptBtn, does: x.cPromptBtnDoes },
-      { cmd: t().q.btn(false), does: x.cLaterDoes },
       { cmd: x.cButtons, does: x.cButtonsDoes },
     ],
     features: [
       { name: x.fPrompts, state: { kind: 'value', text: x.promptsState(list.length, buttonNames(list).length) }, toggle: '/deck list' },
       ...BUTTON_KINDS.map((k) => ({ name: kindTitle(k), state: on(switchOn(facts(), k.field)), toggle: `/deck buttons ${k.id} ${switchOn(facts(), k.field) ? 'off' : 'on'}` })),
-      { name: x.fSidekick, state: skStatus ? { kind: 'on' as const, text: x.sidekickOn } : { kind: 'off' as const, text: x.sidekickOff }, toggle: '–' },
     ],
     settings: Object.keys(SETTINGS).map((field) => {
       const v = cfg[field]
@@ -591,8 +519,6 @@ export function register(on: On, options?: Readonly<Record<string, string | numb
     } catch {
       // ohne gespeicherte Prompts
     }
-    laterAt = null
-    fresh = true
     // Befehle zuletzt, jeder für sich (CLAUDE.md)
     try {
       await $.command.register({ name: DECK_CMD, description: t().cmdDeck, argumentHint: '[list|save <name> [text]|show <name>|<name> on|off|forget <name>|buttons …|language|help]' })

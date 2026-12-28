@@ -3,7 +3,6 @@
 import type { FieldDefs } from './settings.js'
 
 export const SETTINGS: FieldDefs = {
-  laterButton: { type: 'boolean', default: true },
   promptButtons: { type: 'boolean', default: true },
   language: { type: 'string', default: 'en', options: ['en', 'de'] },
 }

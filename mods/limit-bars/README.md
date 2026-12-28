@@ -107,7 +107,7 @@ The German arguments of earlier versions still work: `warnung an|aus`, `gross`/`
 
 **Question before a cold send:** If the cache is cold and the chat is big (≥ 150k), the next typed message asks **Send anyway** · **Compact first** · **Cancel**, with the cost in the question text. Compacting also reads everything once and saves little with a cold cache; the mod then holds the message back, compacts, and sends it afterwards on its own (this option is not offered with attachments or `@file` in the text, because they would be missing when resent). The **Cancel** toast mentions `/handoff (sidekick)` only when sidekick's `/handoff` is available; otherwise it suggests a new chat for a new topic, or sending as is for the same work. If you close the dialog, the message goes out unchanged (fail-open). Slash commands, messages during a turn, and messages from plugins never trigger the question.
 
-**Notice shortly before expiry:** When a big chat enters the yellow phase, a notice appears once: continuing right away: just write. Coming back later: `/keepwarm`. It does not appear at all while sidekick runs on `cache` or `guide` and makes its own suggestion (including `/handoff`).
+**Notice shortly before expiry:** When a big chat enters the yellow phase, a notice appears once: continuing right away: just write. Coming back later: `/keepwarm`. It does not appear at all while sidekick runs on `cache` or `guide`: sidekick then asks when you send into a cold cache.
 
 **Keep-warm and cost:** A ping via `$.model.fork` reads the cache about 8 min before it expires (with a 5-minute cache, 90 s before), i.e. roughly every 52 min. At 400k context that is ≈ $0.08 per ping, over 3 h ≈ $0.30 instead of $3.20 for a rewrite. Useful, for example, when a background render runs longer than 60 min and you continue in the same chat afterwards. If a ping rewrites instead of reading, or gets no reply, keep-warm turns itself off and tells you. The `/cache` settings apply to all chats. After `/clear` or a restart keep-warm is off.
 
@@ -212,7 +212,7 @@ claude --plugin-dir <path-to-clone>/mods/limit-bars
 
 Since 0.14.0 the cache guard steps aside for [sidekick](../sidekick/README.md): when sidekick runs on a level where it asks before a cold send itself (`cache` or `guide`), limit-bars does not ask as well, so you never get two dialogs in a row. `/cache` and `/bars help` then show the guard as "on (sidekick is asking right now)".
 
-- The same check applies to the notice before expiry (since 0.15.0): with sidekick on `cache` or `guide`, limit-bars shows no notice of its own, because sidekick makes the suggestion, including `/handoff`.
+- The same check applies to the notice before expiry (since 0.15.0): with sidekick on `cache` or `guide`, limit-bars shows no notice. sidekick made its own suggestion then until 0.34.0; since 0.35.0 there is none before expiry, only its question when you send into a cold cache.
 - limit-bars only checks this right before it would ask or notify (big chat, cold or expiring cache): sidekick's level from `sidekick.status`, and whether `/sidekick` is available right now. That second check matters because the level may stay in the session after sidekick is turned off.
 - No level, `off`, sidekick not loaded, or any read error: limit-bars asks as before.
 - Your own setting is never changed. If you turned the guard off with `/cache warn off`, it stays off, with or without sidekick.

@@ -1,19 +1,13 @@
 {
   "name": "prompt-deck",
-  "version": "0.1.1",
-  "description": "Saves prompts you send again and again and puts them as buttons above the prompt in the desktop app: one click sends. Send by name with /p <name>, manage with /deck. With sidekick also the Later button.",
+  "version": "0.2.1",
+  "description": "Saves prompts you send again and again and puts them as buttons above the prompt in the desktop app: one click sends. Send by name with /p <name>, manage with /deck.",
   "author": {
     "name": "Fynn Hansen"
   },
   "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
-    "laterButton": {
-      "type": "boolean",
-      "title": "Later button",
-      "description": "Desktop, above the prompt, while Claude works: the Later button. Needs sidekick with Queue on. Also /deck buttons later on|off.",
-      "default": true
-    },
     "promptButtons": {
       "type": "boolean",
       "title": "Prompt buttons",

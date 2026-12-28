@@ -42,7 +42,7 @@ function deTest(name: string, a: Record<string, string | number | boolean> | (($
   })
 }
 
-type Status = { level: 'off' | 'cache' | 'guide'; busy: boolean; later?: true; laterUsed?: number } | undefined
+type Status = { level: 'off' | 'cache' | 'guide'; busy: boolean } | undefined
 
 function world(on: On, o: { surfaces?: string[]; submitDrop?: string; submitThrow?: boolean; status?: Status; stateThrows?: boolean } = {}) {
   const clock = mock.clock(on, { now: NOW })
@@ -178,21 +178,18 @@ deTest('Absprache prompt-deck.saved: nur Namen und Wortmengen, kein Text', () =>
   expect(JSON.stringify(v)).not.toContain('Sortiere die Chats unter')
 })
 
-deTest('Knopfarten: Liste mit 0/1/5 Prompts (5: einer nicht sichtbar), Zustände mit und ohne sidekick', () => {
+deTest('Knopfarten: Liste mit 0/1/5 Prompts (5: einer nicht sichtbar)', () => {
   const p = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `p${i}`, text: `t${i}`, button: true, at: i, from: 'manual' as const }))
-  const none = buttonRows({ cfg: {}, sidekick: undefined, saved: [] })
-  expect(none.map((r) => r.id)).toEqual(['later', 'prompts'])
-  expect(none[0]!.state).toContain('nur mit sidekick')
-  expect(buttonRows({ cfg: {}, sidekick: { level: 'cache' }, saved: [] })[0]!.state).toContain('Begleiter')
-  expect(buttonRows({ cfg: {}, sidekick: { level: 'guide' }, saved: p(1) }).map((r) => r.state)).toEqual(['an · nur während Claude arbeitet (sidekick, Warteschlange an)', 'an · 1 von 4 Plätzen belegt', 'sichtbar'])
+  expect(buttonRows({ cfg: {}, sidekick: undefined, saved: [] }).map((r) => r.id)).toEqual(['prompts'])
+  expect(buttonRows({ cfg: {}, sidekick: undefined, saved: p(1) }).map((r) => r.state)).toEqual(['an · 1 von 4 Plätzen belegt', 'sichtbar'])
   const five = buttonRows({ cfg: {}, sidekick: undefined, saved: p(5) })
-  expect(five.slice(2).map((r) => r.state)).toEqual(['sichtbar', 'sichtbar', 'sichtbar', 'sichtbar', 'nicht sichtbar (nur 4 Plätze)'])
-  expect(buttonRows({ cfg: { promptButtons: false }, sidekick: undefined, saved: p(1) }).map((r) => r.state)).toEqual(['an · erscheint nur mit sidekick', 'aus', 'nicht sichtbar (Prompt-Knöpfe aus)'])
+  expect(five.slice(1).map((r) => r.state)).toEqual(['sichtbar', 'sichtbar', 'sichtbar', 'sichtbar', 'nicht sichtbar (nur 4 Plätze)'])
+  expect(buttonRows({ cfg: { promptButtons: false }, sidekick: undefined, saved: p(1) }).map((r) => r.state)).toEqual(['aus', 'nicht sichtbar (Prompt-Knöpfe aus)'])
   expect(shownPrompts({ cfg: { promptButtons: false }, sidekick: undefined, saved: p(2) })).toEqual([])
   expect(buttonsArg('')).toEqual({ kind: 'list' })
-  expect(buttonsArg('later off')).toEqual({ kind: 'set', target: 'later', on: false })
+  expect(buttonsArg('prompts off')).toEqual({ kind: 'set', target: 'prompts', on: false })
   expect(buttonsArg('x y z')).toEqual({ kind: 'usage' })
-  expect(BUTTON_KINDS.map((k) => k.field)).toEqual(['laterButton', 'promptButtons'])
+  expect(BUTTON_KINDS.map((k) => k.field)).toEqual(['promptButtons'])
 })
 
 // ---------- /deck ----------
@@ -396,87 +393,6 @@ deTest('Knopf: Klick sendet sofort mit asUser; Doppelklick einmal; während eine
   expect(w.submitted.length).toBe(2)
 })
 
-deTest('Danach: nur mit sidekick.status.later und laterButton an; Klick schreibt prompt-deck.later, zweiter löscht', async ($, on) => {
-  const w = world(on, { status: { level: 'guide', busy: false, later: true } })
-  await start($)
-  const ui = await band($)
-  expect(await ui.find({ key: 'prompt-deck-later' })).toBeDefined()
-  expect(JSON.stringify(await ui.drawn())).toContain('"Danach"')
-  await ui.press({ key: 'prompt-deck-later' })
-  await flush()
-  expect(w.state.get('prompt-deck.later')).toEqual({ armed: true, at: NOW })
-  expect(w.invalidates()).toBeGreaterThan(0)
-  await ui.unmount()
-  const again = await band($)
-  expect(JSON.stringify(await again.drawn())).toContain('Danach ✓')
-  await again.press({ key: 'prompt-deck-later' })
-  await flush()
-  expect(w.state.get('prompt-deck.later')).toBe(null)
-  await again.unmount()
-  const back = await band($)
-  expect(JSON.stringify(await back.drawn())).toContain('"Danach"')
-  await back.unmount()
-})
-
-deTest('Danach: fällt sidekick.status.later weg → Knopf weg, Markierung gelöscht (nach dem Zeichnen); verbraucht → wieder „Danach“', async ($, on) => {
-  const w = world(on, { status: { level: 'guide', busy: false, later: true } })
-  await start($)
-  const ui = await band($)
-  await ui.press({ key: 'prompt-deck-later' })
-  await flush()
-  await ui.unmount()
-  // sidekick hat die Markierung verbraucht
-  w.setStatus({ level: 'guide', busy: false, later: true, laterUsed: NOW })
-  const used = await band($)
-  expect(JSON.stringify(await used.drawn())).toContain('"Danach"')
-  await used.unmount()
-  await w.clock.advance(100)
-  await flush()
-  expect(w.state.get('prompt-deck.later')).toBe(null)
-  // neu markiert, dann Zug vorbei
-  w.setStatus({ level: 'guide', busy: false, later: true })
-  const b2 = await band($)
-  await b2.press({ key: 'prompt-deck-later' })
-  await flush()
-  await b2.unmount()
-  const armed = w.state.get('prompt-deck.later')
-  expect(armed).toMatchObject({ armed: true })
-  w.setStatus({ level: 'guide', busy: false })
-  const gone = await band($)
-  expect(await gone.find({ key: 'prompt-deck-later' })).toBeUndefined()
-  // nichts beim Zeichnen geschrieben
-  expect(w.state.get('prompt-deck.later')).toEqual(armed)
-  await gone.unmount()
-  await w.clock.advance(100)
-  await flush()
-  expect(w.state.get('prompt-deck.later')).toBe(null)
-})
-
-deTest('Danach: laterButton aus → kein Knopf, auch mit sidekick.status.later', { laterButton: false }, async ($, on) => {
-  world(on, { status: { level: 'guide', busy: false, later: true } })
-  await start($)
-  const ui = await band($)
-  expect(await ui.find({ key: 'prompt-deck-later' })).toBeUndefined()
-  await ui.unmount()
-})
-
-deTest('Neuladen mitten im Zug: eine Markierung aus $.state wird übernommen (✓), der Klick nimmt sie zurück (Review S2)', async ($, on) => {
-  const w = world(on, { status: { level: 'guide', busy: false, later: true } })
-  w.state.set('prompt-deck.later', { armed: true, at: NOW - 5000 })
-  await start($)
-  const ui = await band($)
-  expect(JSON.stringify(await ui.drawn())).toContain('Danach ✓')
-  await ui.press({ key: 'prompt-deck-later' })
-  await flush()
-  expect(w.state.get('prompt-deck.later')).toBe(null)
-  await ui.unmount()
-  // ein später noch alter Stand wird nicht wieder übernommen
-  w.state.set('prompt-deck.later', { armed: true, at: NOW - 5000 })
-  const again = await band($)
-  expect(JSON.stringify(await again.drawn())).toContain('"Danach"')
-  await again.unmount()
-})
-
 deTest('Befehle aus anderen Herkünften (peer, coordinator, Zeitplan) senden und ändern nichts; Desktop (sdk) gilt als getippt (Review K1)', async ($, on) => {
   const w = world(on)
   await start($)
@@ -506,7 +422,7 @@ deTest('Fehlerpfade: Submit wirft → Toast; mobile → keine Zeile (Review K8)'
   await mobile.unmount()
 })
 
-deTest('Ohne sidekick (kein sidekick.status): Prompt-Knöpfe ja, Danach nein', async ($, on) => {
+deTest('Ohne sidekick (kein sidekick.status): Prompt-Knöpfe da, auch während der Arbeit kein Knopf „Danach“', async ($, on) => {
   const w = world(on)
   await start($)
   await run($, 'deck', `save tidy ${TIDY}`)
@@ -517,8 +433,8 @@ deTest('Ohne sidekick (kein sidekick.status): Prompt-Knöpfe ja, Danach nein', a
   expect(w.state.get('sidekick.status')).toBeUndefined()
 })
 
-deTest('Fehler beim Lesen von $.state: Prompt-Knöpfe bleiben, kein Danach', async ($, on) => {
-  const w = world(on, { stateThrows: true, status: { level: 'guide', busy: false, later: true } })
+deTest('Fehler beim Lesen von $.state: Prompt-Knöpfe bleiben', async ($, on) => {
+  const w = world(on, { stateThrows: true, status: { level: 'guide', busy: false } })
   await start($)
   w.store.set('saved', [{ name: 'tidy', text: TIDY, button: true, at: 1, from: 'manual' }])
   await run($, 'deck', 'list')
@@ -578,14 +494,15 @@ deTest('/deck buttons: Liste, Textbefehle ändern genau ein Feld bzw. einen Prom
   await run($, 'deck', `save tidy ${TIDY}`)
   const md = await run($, 'deck', 'buttons')
   expect(md).toContain('**Knöpfe über dem Eingabefeld**')
-  expect(md).toContain('| Danach | an |')
+  expect(md).not.toContain('Danach')
   expect(md).toContain('| `/p tidy` | an | sichtbar |')
   expect(await run($, 'deck', 'buttons tidy off')).toContain('ohne Knopf')
   expect(w.saved()[0]!.button).toBe(false)
   expect(w.cli.writes).toEqual([])
-  expect(await run($, 'deck', 'buttons later off')).toContain('✓ Danach-Knopf aus.')
-  expect(written(w.cli)).toEqual({ laterButton: 'false' })
-  expect(await run($, 'deck', 'buttons later off')).toContain('ist schon aus')
+  expect(await run($, 'deck', 'buttons prompts off')).toContain('✓ Prompt-Knöpfe aus.')
+  expect(written(w.cli)).toEqual({ promptButtons: 'false' })
+  expect(await run($, 'deck', 'buttons prompts off')).toContain('schon aus')
+  expect(await run($, 'deck', 'buttons later off')).toContain('Keinen Knopf „later“')
   expect(await run($, 'deck', 'buttons nix on')).toContain('Keinen Knopf „nix“')
   expect(await run($, 'deck', 'buttons a b c')).toContain('Aufruf')
   const text = `prompt-deck: ${await run($, 'deck', 'buttons')}`
@@ -593,8 +510,8 @@ deTest('/deck buttons: Liste, Textbefehle ändern genau ein Feld bzw. einen Prom
   expect(await ui.find({ key: 'prompt-deck-buttons' })).toBeDefined()
   await ui.press({ key: 'prompt-deck-bt-prompts' })
   await flush()
-  expect(written(w.cli)).toEqual({ laterButton: 'false', promptButtons: 'false' })
-  expect(w.toasts.some((x) => x.includes('Prompt-Knöpfe aus'))).toBe(true)
+  expect(written(w.cli)).toEqual({ promptButtons: 'true' })
+  expect(w.toasts.some((x) => x.includes('Prompt-Knöpfe an'))).toBe(true)
   await ui.press({ key: 'prompt-deck-bt-p-tidy' })
   await flush()
   expect(w.saved()[0]!.button).toBe(true)
@@ -609,12 +526,11 @@ deTest('Hilfe: alle Befehle und Wörter des Parsers, Baum auf beiden Oberfläche
   const md = await run($, 'deck', 'help')
   expect(await run($, 'deck', '?')).toContain('**prompt-deck · Hilfe**')
   const tokens = new Set(md.split(/[^a-z?<>|-]+/i))
-  for (const word of ['list', 'save', 'show', 'forget', 'buttons', 'later', 'prompts', 'on', 'off', 'help', LANGUAGE_WORD, ...LANGUAGES, ...HELP_WORDS, ...LIST_WORDS]) {
+  for (const word of ['list', 'save', 'show', 'forget', 'buttons', 'prompts', 'on', 'off', 'help', LANGUAGE_WORD, ...LANGUAGES, ...HELP_WORDS, ...LIST_WORDS]) {
     expect(md.includes(word) && (tokens.has(word) || md.includes(`/deck ${word}`) || md.includes(`${word}|`) || md.includes(`|${word}`)), word).toBe(true)
   }
   expect(md).toContain('/p <name>')
-  expect(md).toContain('Danach-Knopf')
-  expect(md).toContain('nicht gefunden: kein Danach-Knopf')
+  expect(md).not.toContain('Danach-Knopf')
   expect(await run($, 'deck', 'help foo')).toContain('Unbekannt')
   const text = `prompt-deck: ${md}`
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -630,13 +546,14 @@ deTest('Hilfe: alle Befehle und Wörter des Parsers, Baum auf beiden Oberfläche
 
 test('Englisch: Hilfe, Liste und Knöpfe', { options: { language: 'en' } }, async ($, on) => {
   setLang('en')
-  world(on, { status: { level: 'guide', busy: false, later: true } })
+  world(on, { status: { level: 'guide', busy: false } })
   await start($)
   expect(await run($, 'deck', 'help')).toContain('**prompt-deck · Help**')
   expect(await run($, 'deck', `save tidy ${TIDY}`)).toContain('✓ Saved as /p tidy.')
   expect(await run($, 'deck', 'list')).toContain('**Saved prompts** · 1 of 12')
   const ui = await band($)
-  expect(JSON.stringify(await ui.drawn())).toContain('"Later"')
+  expect(await ui.find({ key: 'prompt-deck-p-tidy' })).toBeDefined()
+  expect(await ui.find({ key: 'prompt-deck-later' })).toBeUndefined()
   await ui.unmount()
 })
 

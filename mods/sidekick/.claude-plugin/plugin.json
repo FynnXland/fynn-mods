@@ -1,7 +1,7 @@
 {
   "name": "sidekick",
-  "version": "0.32.0",
-  "description": "Checks your message before it is sent and offers a better way where there is one: a new chat with a handoff, a skill, a clearer version or a cheaper model. In a side pane you can ask it which skills and tools fit. It never changes your words or sends anything without asking.",
+  "version": "0.35.1",
+  "description": "Checks your message before it is sent and offers a better way where there is one: a new chat with a handoff, a clearer version or a cheaper model. In a side pane you can ask it which skills and tools fit. It never changes your words or sends anything without asking.",
   "author": {
     "name": "Fynn Hansen"
   },
@@ -18,12 +18,6 @@
         "cache",
         "guide"
       ]
-    },
-    "skills": {
-      "type": "boolean",
-      "title": "Suggest skills",
-      "description": "Sends your skill list along with the check, so it can suggest one. Also /sidekick skills on|off. German and all switches: /sidekick settings.",
-      "default": true
     },
     "catalog": {
       "type": "boolean",
@@ -49,28 +43,10 @@
       "description": "Simple subagents and chats Claude starts run on a cheaper model. Also /sidekick tips auto on|off. German and all switches: /sidekick settings.",
       "default": false
     },
-    "retryLoop": {
-      "type": "boolean",
-      "title": "Retry loop",
-      "description": "On the third correction in a row, offers a new chat or a nudge. Also /sidekick loop on|off. German and all switches: /sidekick settings.",
-      "default": true
-    },
     "maintenanceHints": {
       "type": "boolean",
       "title": "Maintenance hints",
       "description": "Names due maintenance such as /skill-doctor or /init. Single rules: /sidekick hints. Also /sidekick hints on|off. German and all switches: /sidekick settings.",
-      "default": true
-    },
-    "notes": {
-      "type": "boolean",
-      "title": "Good to know",
-      "description": "While Claude works, a note when you likely missed something. Asks your main model every 6 steps. Also /sidekick notes on|off. German and all switches: /sidekick settings.",
-      "default": false
-    },
-    "queue": {
-      "type": "boolean",
-      "title": "Queue",
-      "description": "While Claude works, a message that is clearly a later item still goes straight in, with a note to Claude to finish the running task first. Also /sidekick queue on|off. German and all switches: /sidekick settings.",
       "default": true
     },
     "threshold": {

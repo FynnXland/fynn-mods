@@ -324,7 +324,7 @@ test('Chat: Bilanz Rolle „Chat“ in /savings detail (de/en) und in der Zeichn
 })
 
 test('Chat: Hilfe nennt /sidekick chat (de/en)', () => {
-  const facts = { settings: DEFAULT_SETTINGS, ttl: { min: 60, source: 'default' as const }, hints: { on: true, off: [] }, known: 0, now: NOW }
+  const facts = { settings: DEFAULT_SETTINGS, ttl: { min: 60, source: 'default' as const }, hints: { on: true, off: [] }, now: NOW }
   setLang('de')
   expect(JSON.stringify(sidekickHelp(facts))).toContain('/sidekick chat [<frage>]')
   setLang('en')

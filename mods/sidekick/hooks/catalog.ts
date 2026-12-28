@@ -3,7 +3,7 @@
 // `prompt.submit` auf. Fremde Skills werden nur gelesen und kopiert, nie ausgeführt; sidekick installiert nichts (SPEC E4).
 // Lizenzen über die GitHub-API geprüft (SPDX), Installationszeilen nur, wenn die README der Quelle sie nennt (Stand `checkedAt`).
 
-import { cut } from './logic.js'
+import { cut, joinCatalog } from './logic.js'
 import { lang } from './i18n.js'
 
 /** Ausbau 0.30.0 (E5): was der Eintrag ist. `mcp` = ein MCP-Server für Claude Code, `connector` = gehostet, auch für claude.ai/Desktop. */
@@ -729,26 +729,6 @@ export function findCandidates(text: string, o: { cmds: readonly Cmd[]; muted: r
   return out
 }
 
-/** Der Eintrag, den die Korrektur-Schleife anbietet (Ausbau 0.28.0, E4). */
-export const LOOP_SKILL = 'sp-debug'
-
-/**
- * Korrektur-Schleife (0.28.0 E4): Trifft die dritte Korrektur das Stichwort von `LOOP_SKILL`, heißt „Mit Denkanstoß senden“ stattdessen
- * „Mit systematic-debugging senden“. Seit 0.31.0 (E2) nur mit installiertem Original, das dann startet (`cmd`, ohne `/`); nicht, wenn
- * der Eintrag stumm, zurückgestellt oder in diesem Chat schon angeboten ist (der Aufrufer prüft `catalog` und die Stufe). Ohne Modell;
- * Übergaben und Slash-Befehle wie beim Vorfilter nicht.
- */
-export function loopSkill(text: string, o: { cmds: readonly Cmd[]; muted: readonly string[]; offered: readonly string[] }): { c: CatalogEntry; cmd: string } | null {
-  const c = byId(LOOP_SKILL)
-  if (!c) return null
-  const s = String(text ?? '').replace(/<\/?pasted_content[^>]*>/g, ' ').trim()
-  if (!s || s.startsWith('/') || BRIEF.test(s)) return null
-  if (o.muted.includes(c.id) || o.offered.includes(c.id)) return null
-  if (!keywordHit(c, s) || yieldedTo(c, o.cmds)) return null
-  const cmd = launchOf(c, o.cmds)
-  return cmd ? { c, cmd } : null
-}
-
 /** Höchstens eine Katalog-Rückfrage je `CATALOG_GAP` eigene Nachrichten; `lastAsk` = Stand des Zählers bei der letzten (0 = nie). */
 export const gapOk = (own: number, lastAsk: number) => lastAsk <= 0 || own - lastAsk >= CATALOG_GAP
 
@@ -805,6 +785,13 @@ export function catalogPrompt(i: { text: string; summary: string; cands: readonl
   ].join('\n')
 }
 
+/** Haiku nennt statt der ID oft den Namen oder beides, `emil-apple:apple-design` (Probe 2026-12-22): nur unter den Kandidaten zuordnen. */
+function candidateId(said: string, ids: readonly string[]): string | null {
+  if (ids.includes(said)) return said
+  const parts = said.split(':').map((x) => x.trim())
+  return ids.find((id) => parts.includes(id) || parts.includes(byId(id)?.name ?? id)) ?? null
+}
+
 /**
  * Antwort lesen (eigener Aufruf oder Feld `katalog` der Prüfung). Ungültig, unbekannte `id` → null; `none` bleibt `none`.
  * Nimmt ein Objekt (Feld der Prüfung) oder den Rohtext (auch in ```json-Zäunen).
@@ -825,8 +812,9 @@ export function parseCatalog(raw: unknown, ids: readonly string[]): CatalogVerdi
     }
   }
   if (!o) return null
-  const id = typeof o.id === 'string' ? o.id.trim() : ''
-  if (id !== 'none' && !ids.includes(id)) return null
+  const said = typeof o.id === 'string' ? o.id.trim() : ''
+  const id = said === 'none' ? said : candidateId(said, ids)
+  if (!id) return null
   const n = typeof o.sicher === 'number' ? o.sicher : typeof o.sicher === 'string' ? Number(o.sicher.replace(',', '.')) : NaN
   const sicher = Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0
   const grund = cut(String(typeof o.grund === 'string' ? o.grund : '').replace(/\s+/g, ' ').trim().replace(/[.!;:,]+$/, ''), 80)
@@ -839,8 +827,8 @@ export function parseCatalog(raw: unknown, ids: readonly string[]): CatalogVerdi
  */
 export function checkCatalogSystem(): string {
   return lang() === 'de'
-    ? 'Zusätzlich: Unter „Fremde Skills“ stehen ein bis drei Skills, die ein Stichwortfilter fand. Gib im selben JSON-Objekt das Feld "katalog" an: {"id":"<id>|none","sicher":0.0,"grund":"höchstens 80 Zeichen"}. Ein Skill passt nur, wenn die Nachricht selbst genau seine Aufgabe stellt; nur nebenbei erwähnt oder anders gemeint ist "none". Im Zweifel "none". Dieses Feld ändert nichts an deinem übrigen Urteil.'
-    : 'Additionally: under "Third-party skills" there are one to three skills a keyword filter found. In the same JSON object give the field "katalog": {"id":"<id>|none","sicher":0.0,"grund":"at most 80 characters"}. A skill fits only when the message itself asks for exactly its task; mentioned in passing or meant otherwise is "none". When in doubt, "none". This field changes nothing about the rest of your judgement.'
+    ? 'Zusätzlich: Unter „Fremde Skills“ stehen ein bis drei Skills, die ein Stichwortfilter fand. Das JSON-Objekt bekommt dafür ein weiteres Feld "katalog", immer und auch bei "durch", innerhalb derselben Klammer als letztes Feld: "katalog":{"id":"<id>|none","sicher":0.0,"grund":"höchstens 80 Zeichen"}. "id" ist genau das Wort vor dem Doppelpunkt der Zeile, nicht der Name dahinter. Ein Skill passt nur, wenn die Nachricht selbst genau seine Aufgabe stellt; nur nebenbei erwähnt oder anders gemeint ist "none". Im Zweifel "none". Dieses Feld ändert nichts an deinem übrigen Urteil.'
+    : 'Additionally: under "Third-party skills" there are one to three skills a keyword filter found. For this the JSON object gets one more field "katalog", always, also with "durch", inside the same braces as the last field: "katalog":{"id":"<id>|none","sicher":0.0,"grund":"at most 80 characters"}. "id" is exactly the word before the colon of the line, not the name after it. A skill fits only when the message itself asks for exactly its task; mentioned in passing or meant otherwise is "none". When in doubt, "none". This field changes nothing about the rest of your judgement.'
 }
 export function checkCatalogPrompt(cands: readonly CatalogEntry[]): string {
   return `${lang() === 'de' ? 'Fremde Skills' : 'Third-party skills'}:\n${candidatesBlock(cands)}`
@@ -852,7 +840,7 @@ export function catalogFromCheck(raw: string, ids: readonly string[]): CatalogVe
   const b = s.lastIndexOf('}')
   if (a < 0 || b <= a) return null
   try {
-    const o = JSON.parse(s.slice(a, b + 1))
+    const o = JSON.parse(joinCatalog(s.slice(a, b + 1)))
     return o && typeof o === 'object' && o.katalog && typeof o.katalog === 'object' ? parseCatalog(o.katalog, ids) : null
   } catch {
     return null

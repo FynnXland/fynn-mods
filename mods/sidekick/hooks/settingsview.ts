@@ -9,28 +9,23 @@ import type { SettingValue, Values } from './settings.js'
 
 export type SvKey =
   | 'level'
-  | 'skills'
   | 'catalog'
   | 'modelTip'
   | 'modelTipHaiku'
   | 'modelTipAuto'
-  | 'retryLoop'
   | 'maintenanceHints'
-  | 'notes'
-  | 'queue'
   | 'threshold'
   | 'bigTokens'
   | 'auditMin'
   | 'cacheTtl'
   | 'language'
 
-export type SvGroup = 'base' | 'before' | 'during' | 'limits' | 'lang'
+export type SvGroup = 'base' | 'before' | 'limits' | 'lang'
 
 /** Gruppen und Felder in dieser Reihenfolge (SPEC Teil 1); `sub`: eingerückter Unterpunkt (Modell-Tipp). Gleiche Reihenfolge in plugin.json. */
 export const SV_GROUPS: readonly { id: SvGroup; keys: readonly SvKey[] }[] = [
   { id: 'base', keys: ['level'] },
-  { id: 'before', keys: ['skills', 'catalog', 'modelTip', 'modelTipHaiku', 'modelTipAuto', 'retryLoop', 'maintenanceHints'] },
-  { id: 'during', keys: ['notes', 'queue'] },
+  { id: 'before', keys: ['catalog', 'modelTip', 'modelTipHaiku', 'modelTipAuto', 'maintenanceHints'] },
   { id: 'limits', keys: ['threshold', 'bigTokens', 'auditMin', 'cacheTtl'] },
   { id: 'lang', keys: ['language'] },
 ]
@@ -75,8 +70,6 @@ export function commandOf(key: SvKey, v: SettingValue): string {
   switch (key) {
     case 'level':
       return '/sidekick off|cache|guide'
-    case 'skills':
-      return '/sidekick skills on|off'
     case 'catalog':
       return '/sidekick catalog on|off'
     case 'modelTip':
@@ -85,14 +78,8 @@ export function commandOf(key: SvKey, v: SettingValue): string {
       return '/sidekick tips haiku on|off'
     case 'modelTipAuto':
       return '/sidekick tips auto on|off'
-    case 'retryLoop':
-      return '/sidekick loop on|off'
     case 'maintenanceHints':
       return '/sidekick hints on|off'
-    case 'notes':
-      return '/sidekick notes on|off'
-    case 'queue':
-      return '/sidekick queue on|off'
     case 'threshold':
       return `/sidekick threshold ${n}`
     case 'bigTokens':

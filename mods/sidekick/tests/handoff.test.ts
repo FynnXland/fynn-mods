@@ -1,5 +1,4 @@
-// Tests zum Ausbau 0.22.0 (SPEC „Tests“): /handoff mit Wahl der Methode (Fork oder Text), Speicher, Skill, Vorschlag kurz vor
-// Cache-Ablauf, /savings detail und Hilfe. Eigene, kleine Welt mit Stubs.
+// Tests zum Ausbau 0.22.0 (SPEC „Tests“): /handoff mit Wahl der Methode (Fork oder Text), Speicher, Skill, /savings detail und Hilfe. Eigene, kleine Welt mit Stubs.
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
@@ -25,7 +24,6 @@ import {
   lineCommand,
   nextOf,
   savingsReport,
-  suggestDue,
   textCost,
   withFacts,
 } from '../hooks/logic.js'
@@ -127,10 +125,9 @@ deTest('Fork-Prompt: Kopf, Regeln, Vorlage in der Sprache, keine Werkzeuge, Wurz
   expect(p).toContain('„auf den Nutzer warten“')
   expect(p).toContain('Projektwurzel: C:\\Proj\\App')
   expect(p).not.toContain('[NACHRICHT]')
-  const m = forkPrompt('C:\\Proj\\App', 'jetzt die Tests', true)
+  const m = forkPrompt('C:\\Proj\\App', 'jetzt die Tests')
   expect(m).toContain('[NACHRICHT]\njetzt die Tests\n[/NACHRICHT]')
   expect(m).toContain('„Weiter mit“ ist, was diese Nachricht verlangt')
-  expect(m).toContain('„Verworfen“ ist hier Pflicht')
   setLang('en')
   const en = forkPrompt('C:\\P')
   expect(en.startsWith(FORK_HEAD.en)).toBe(true)
@@ -141,7 +138,7 @@ deTest('Fork-Prompt: Kopf, Regeln, Vorlage in der Sprache, keine Werkzeuge, Wurz
 })
 
 deTest('Vorlage geteilt (Entscheidung Fynn 2026-11-07): Fork mit Regeln 1–8, Text-Weg alte Vorlage + 2 Ergänzungen; ohne Nachricht kein Nachrichten-Block', () => {
-  const f = handoffSystem(false, 'fork', false)
+  const f = handoffSystem('fork', false)
   expect(f).toContain('Schreibe eine Übergabe für einen frischen Chat')
   expect(f).toContain('kein Menü von Optionen')
   expect(f).toContain('Nichts aus CLAUDE.md, Memory oder Skills')
@@ -152,7 +149,7 @@ deTest('Vorlage geteilt (Entscheidung Fynn 2026-11-07): Fork mit Regeln 1–8, T
   expect(f).toContain('Du hast keine Werkzeuge')
   expect(f).toContain('## Vorgaben des Nutzers')
   // Text-Weg: die alte Gliederung (Auftrag, Erledigt, Zuerst lesen, Offen), ohne Tabelle, Pfade mit Wurzel
-  const s = handoffSystem(false, 'text', false)
+  const s = handoffSystem('text', false)
   expect(s).toContain('## Auftrag')
   expect(s).not.toContain('## Vorgaben des Nutzers')
   expect(s).not.toContain('| **Projekt**')
@@ -161,8 +158,7 @@ deTest('Vorlage geteilt (Entscheidung Fynn 2026-11-07): Fork mit Regeln 1–8, T
   expect(s).toContain('Projekt und letzten Commit setzt sidekick selbst')
   expect(s).toContain('„auf den Nutzer warten“')
   expect(s).not.toContain('neue Nachricht des Nutzers (unten)')
-  expect(handoffSystem(false, 'text', true)).toContain('> **Weiter mit:** <ein Satz: was die neue Nachricht verlangt>')
-  expect(handoffSystem(true, 'text', true)).toContain('## Was nicht funktioniert hat')
+  expect(handoffSystem('text', true)).toContain('> **Weiter mit:** <ein Satz: was die neue Nachricht verlangt>')
   const p = handoffPrompt('Kurz.', '', '[Nutzer] a', '', { root: 'C:\\P', commit: 'abc', model: 'Opus 5.5' })
   expect(p).toContain('Projektwurzel: C:\\P')
   expect(p).not.toContain('[NACHRICHT]')
@@ -180,26 +176,13 @@ deTest('Überschriften der Vorlage gleich der Liste aus SKILL.md (de und en), Ü
   expect(heads(false)).toEqual(SKILL_HEADINGS.en)
 })
 
-deTest('suggestDue: alle Bedingungen, einmal je Fenster', () => {
-  const ok = { level: 'guide' as const, interactive: true, idle: true, ctx: 150000, big: 150000, state: 'cooling' as const, lastActivity: NOW, shownFor: 0 }
-  expect(suggestDue(ok)).toBe(true)
-  expect(suggestDue({ ...ok, level: 'cache' })).toBe(true)
-  expect(suggestDue({ ...ok, level: 'off' })).toBe(false)
-  expect(suggestDue({ ...ok, interactive: false })).toBe(false)
-  expect(suggestDue({ ...ok, idle: false })).toBe(false)
-  expect(suggestDue({ ...ok, ctx: 149999 })).toBe(false)
-  expect(suggestDue({ ...ok, state: 'warm' })).toBe(false)
-  expect(suggestDue({ ...ok, state: 'cold' })).toBe(false)
-  expect(suggestDue({ ...ok, shownFor: NOW })).toBe(false)
-})
-
 deTest('lineCommand: handoff, sidekick:write-handoff und uebergabe → /handoff, auch ohne limit-bars', () => {
   const cmds = [{ name: 'sidekick:write-handoff', source: 'plugin', plugin: 'sidekick' }, { name: 'handoff', source: 'plugin', plugin: 'sidekick' }]
-  expect(lineCommand('Bald /uebergabe machen.', '', [])?.cmd).toBe('/handoff')
-  expect(lineCommand('Bald /uebergabe machen.', '', [])?.line).toBe('Bald /handoff machen.')
-  expect(lineCommand('limit-bars:uebergabe nutzen.', 'limit-bars:uebergabe', [])).toEqual({ line: '/handoff nutzen.', cmd: '/handoff' })
-  expect(lineCommand('sidekick:write-handoff nutzen.', 'sidekick:write-handoff', cmds)).toEqual({ line: '/handoff nutzen.', cmd: '/handoff' })
-  expect(lineCommand('Jetzt /handoff.', '', cmds)?.cmd).toBe('/handoff')
+  expect(lineCommand('Bald /uebergabe machen.', [])?.cmd).toBe('/handoff')
+  expect(lineCommand('Bald /uebergabe machen.', [])?.line).toBe('Bald /handoff machen.')
+  expect(lineCommand('limit-bars:uebergabe nutzen.', [])).toEqual({ line: '/handoff nutzen.', cmd: '/handoff' })
+  expect(lineCommand('sidekick:write-handoff nutzen.', cmds)).toEqual({ line: '/handoff nutzen.', cmd: '/handoff' })
+  expect(lineCommand('Jetzt /handoff.', cmds)?.cmd).toBe('/handoff')
 })
 
 deTest('/savings detail: Übergaben nach Weg, Fork ohne Cache, Vorschlag; alte Tage ohne die Felder', () => {
@@ -222,11 +205,10 @@ deTest('/savings detail: Übergaben nach Weg, Fork ohne Cache, Vorschlag; alte T
   expect(savingsReport(emptyDay(), 'all', NOW, '', {})).not.toContain('nach Weg')
 })
 
-deTest('Hilfe: /handoff, fork|text, show, continue, Skill und die Zeile vor Ablauf (de); englisch gleiche Befehle', () => {
-  const facts = { settings: { ...DEFAULT_SETTINGS }, ttl: { min: 60, source: 'default' as const }, hints: { on: true, off: [] }, known: 0, now: NOW }
+deTest('Hilfe: /handoff, fork|text, show, continue, Skill (de); englisch gleiche Befehle', () => {
+  const facts = { settings: { ...DEFAULT_SETTINGS }, ttl: { min: 60, source: 'default' as const }, hints: { on: true, off: [] }, now: NOW }
   const h = sidekickHelp(facts)
   for (const c of ['/handoff', '/handoff fork|text', '/handoff show', '/handoff continue', 'Skill write-handoff']) expect(h.commands.some((x) => x.cmd === c), c).toBe(true)
-  expect((h.controls ?? []).some((c) => c.cmd.includes('/keepwarm'))).toBe(true)
   setLang('en')
   const en = sidekickHelp(facts)
   expect(en.commands.some((x) => x.cmd === 'skill write-handoff')).toBe(true)
@@ -651,139 +633,6 @@ deTest('Rückfrage „Neuer Chat mit Übergabe“ bei warmem Cache: Fork mit der
   expect(w.handoffs()[0]).toMatchObject({ method: 'fork', msg: 'jetzt etwas ganz anderes bauen' })
 })
 
-// ---------- Vorschlag kurz vor Ablauf (Verhalten 3) ----------
-
-const BAND = (surface = 'terminal') => ({ plugin: 'sidekick', component: 'AbovePrompt', requestId: `ab-${surface}`, surface, props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} } })
-const KEEPWARM = [{ name: 'keepwarm', source: 'plugin', plugin: 'limit-bars' }]
-
-deTest('Vorschlag: großer Chat in cooling → Zeile mit /handoff, /keepwarm, Später; einmal je Fenster; Zähler', async ($, on) => {
-  const w = world(on, { cmds: KEEPWARM })
-  await $.session.start({ cwd: 'C:\\Proj\\App' } as never)
-  await w.turnWith($, stepUsage(150000, 0))
-  let band = await $.ui.mount(BAND() as never)
-  expect(await band.find({ key: 'sidekick-sug' })).toBeUndefined()
-  await band.unmount()
-  // 56 min später: die letzten 5 min der 60-min-TTL
-  await w.clock.advance(56 * MIN)
-  await flush()
-  band = await $.ui.mount(BAND() as never)
-  const line = JSON.stringify(await band.find({ key: 'sidekick-sug' }))
-  expect(line).toContain('Cache läuft um 11:00 ab (150k)')
-  expect(line).toContain('jetzt /handoff ≈ 0,06 $')
-  expect(line).toContain('alles neu ≈ 1,20 $')
-  expect(line).toContain('Kommst du später zurück: /keepwarm.')
-  expect(await band.find({ key: 'sidekick-sug-handoff' })).toBeDefined()
-  expect(await band.find({ key: 'sidekick-sug-keepwarm' })).toBeDefined()
-  expect(await band.find({ key: 'sidekick-sug-later' })).toBeDefined()
-  await band.press({ key: 'sidekick-sug-later' })
-  await flush()
-  await band.unmount()
-  band = await $.ui.mount(BAND() as never)
-  expect(await band.find({ key: 'sidekick-sug' })).toBeUndefined()
-  await band.unmount()
-  // Nicht noch einmal im selben Fenster
-  await w.clock.advance(MIN)
-  await flush()
-  band = await $.ui.mount(BAND('desktop') as never)
-  expect(await band.find({ key: 'sidekick-sug' })).toBeUndefined()
-  await band.unmount()
-  const d = today(w.ledger())
-  expect(d.vorschlag).toEqual({ gezeigt: 1, geklickt: 0, ignoriert: 1 })
-})
-
-deTest('Vorschlag: Klick auf /handoff startet den Befehl; ohne /keepwarm kein Knopf; verschwindet beim nächsten Turn und wenn kalt', async ($, on) => {
-  const w = world(on)
-  await $.session.start({ cwd: 'C:\\Proj\\App' } as never)
-  await w.turnWith($, stepUsage(150000, 0))
-  await w.clock.advance(56 * MIN)
-  await flush()
-  let band = await $.ui.mount(BAND() as never)
-  expect(await band.find({ key: 'sidekick-sug-keepwarm' })).toBeUndefined()
-  expect(JSON.stringify(await band.find({ key: 'sidekick-sug' }))).not.toContain('/keepwarm')
-  await band.press({ key: 'sidekick-sug-handoff' })
-  await flush()
-  await band.unmount()
-  expect(w.commands).toContain('handoff')
-  expect(today(w.ledger()).vorschlag.geklickt).toBe(1)
-  // Neues Fenster: der nächste Turn blendet aus
-  await w.turnWith($, stepUsage(150000, 0))
-  await w.clock.advance(56 * MIN)
-  await flush()
-  expect(today(w.ledger()).vorschlag.gezeigt).toBe(2)
-  await w.turnWith($, stepUsage(150000, 0))
-  band = await $.ui.mount(BAND() as never)
-  expect(await band.find({ key: 'sidekick-sug' })).toBeUndefined()
-  await band.unmount()
-  // Noch ein Fenster, dann kalt: ausgeblendet
-  await w.clock.advance(56 * MIN)
-  await flush()
-  await w.clock.advance(5 * MIN)
-  await flush()
-  band = await $.ui.mount(BAND() as never)
-  expect(await band.find({ key: 'sidekick-sug' })).toBeUndefined()
-  await band.unmount()
-  expect(today(w.ledger()).vorschlag).toEqual({ gezeigt: 3, geklickt: 1, ignoriert: 2 })
-})
-
-for (const [name, o] of [
-  ['unter big', { ctx: 100000 }],
-  ['Stufe Aus', { level: 'off' }],
-  ['-p', { surfaces: [] as string[] }],
-  ['laufender Turn', { running: true }],
-] as const)
-  deTest(`Vorschlag nicht: ${name}`, async ($, on) => {
-    const w = world(on, { ...('level' in o ? { level: o.level } : {}), ...('surfaces' in o ? { surfaces: o.surfaces } : {}) })
-    await $.session.start({ cwd: 'C:\\Proj\\App' } as never)
-    if ('ctx' in o) await w.turnWith($, stepUsage(o.ctx, 0))
-    else if ('running' in o) await w.stepOnly($, stepUsage(150000, 0))
-    else await w.turnWith($, stepUsage(150000, 0))
-    await w.clock.advance(56 * MIN)
-    await flush()
-    expect(today(w.ledger()).vorschlag.gezeigt).toBe(0)
-  })
-
-deTest('Vorschlag im Desktop: Zeile mit Knöpfen in sidekicks Ebene (Review 0.22.0 S2)', async ($, on) => {
-  const w = world(on, { cmds: KEEPWARM, surfaces: ['desktop'] })
-  await $.session.start({ cwd: 'C:\\Proj\\App' } as never)
-  await w.turnWith($, stepUsage(150000, 0))
-  await w.clock.advance(56 * MIN)
-  await flush()
-  const band = await $.ui.mount(BAND('desktop') as never)
-  const line = JSON.stringify(await band.find({ key: 'sidekick-sug' }))
-  expect(line).toContain('Cache läuft um 11:00 ab')
-  // Desktop: ohne Leerzeile darunter, der blaue Streifen gibt den Abstand (Nachtrag 0.15.2, seit 0.29.0 wieder, 14 px)
-  expect(line).not.toContain('marginBottom')
-  const layer = (await band.find({ key: 'layer:50:sidekick' })) as { children?: { props?: { key?: string } }[] } | undefined
-  expect((layer?.children ?? []).map((c) => c.props?.key)).toEqual(['sidekick-sug', 'sidekick-stripe'])
-  expect(JSON.stringify(layer)).not.toContain('sidekick-prompts')
-  for (const k of ['sidekick-sug-handoff', 'sidekick-sug-keepwarm', 'sidekick-sug-later']) expect(await band.find({ key: k }), k).toBeDefined()
-  await band.press({ key: 'sidekick-sug-keepwarm' })
-  await flush()
-  await band.unmount()
-  expect(w.commands).toContain('keepwarm')
-})
-
-deTest('Vorschlag nicht: offene Rückfrage (Review 0.22.0 S2)', async ($, on) => {
-  const w = world(on)
-  await $.session.start({ cwd: 'C:\\Proj\\App' } as never)
-  await w.turnWith($, stepUsage(150000, 0))
-  await w.clock.advance(54 * MIN)
-  await flush()
-  // Die Prüfung hält an und fragt; der Dialog bleibt offen, während der Cache in die letzten 5 min geht
-  w.setCheck('{"urteil":"anhalten","art":"neuer_chat","zeile":"Neues Thema","fassung":"","skill":"","kurzfassung":"Kurz."}')
-  let release = () => {}
-  w.setHold(new Promise<void>((r) => (release = r)))
-  w.setAnswer('Trotzdem senden')
-  const pending = $.prompt.submit({ text: 'jetzt etwas ganz anderes bauen', wait: false, origin: { kind: 'composer' } } as never)
-  for (let i = 0; i < 20 && !w.asks.length; i++) await flush()
-  expect(w.asks.length).toBe(1)
-  await w.clock.advance(2 * MIN)
-  await flush()
-  expect(today(w.ledger()).vorschlag.gezeigt).toBe(0)
-  release()
-  await pending
-})
-
 deTest('/handoff continue von einem anderen Plugin: kein /clear, nichts gesendet (Review 0.22.0 S1)', async ($, on) => {
   const w = world(on)
   w.saved.set('handoffs', [{ at: NOW, session: 's', text: 'Übergabe', method: 'text', usd: 0 }])
@@ -794,7 +643,7 @@ deTest('/handoff continue von einem anderen Plugin: kein /clear, nichts gesendet
   expect(w.sent).toEqual([])
 })
 
-enTest('en: /handoff question, prefix and suggestion line in English', async ($, on) => {
+enTest('en: /handoff question and prefix in English', async ($, on) => {
   const w = world(on)
   w.setAnswer('New chat with handoff (recommended)')
   w.setFork({ isAnswered: true, text: '# Handoff: bar\n\n> **Status:** done\n> **Next:** write the test\n\n## User constraints\n- none\n\n## Done\n- **Bar**: built in', usage: FORK_USAGE })
@@ -806,18 +655,4 @@ enTest('en: /handoff question, prefix and suggestion line in English', async ($,
   expect(w.asks[0]!.question).toContain('Next: write the test')
   expect(w.sent.at(-1)!.startsWith('Handoff from my previous chat:\n\n# Handoff: bar')).toBe(true)
   expect(w.sent.at(-1)).toContain('| **Last commit** | none in this chat |')
-})
-
-enTest('en: suggestion line before the cache expires', async ($, on) => {
-  const w = world(on, { cmds: KEEPWARM })
-  await $.session.start({ cwd: 'C:\\Proj\\App' } as never)
-  await w.turnWith($, stepUsage(150000, 0))
-  await w.clock.advance(56 * MIN)
-  await flush()
-  const band = await $.ui.mount(BAND() as never)
-  const line = JSON.stringify(await band.find({ key: 'sidekick-sug' }))
-  expect(line).toContain('Cache expires at 11:00 (150k). Stopping: /handoff now ≈ $0.06.')
-  expect(line).toContain('Coming back later: /keepwarm.')
-  expect(line).toContain('Later')
-  await band.unmount()
 })
